@@ -19,6 +19,7 @@ First public release.
 - Logs in as your own account by QR code or login code, with the two-step password.
 - Stores new messages, edits and deletes as they arrive, and catches up after a restart. Broadcast channels are
   kept only with `TELEGRAM_CHANNELS=true`.
+- After the first login, fetches the latest `TELEGRAM_HISTORY` (200) messages of each chat, with the chats' names.
 
 ### Everything else
 - HTTP API (`/api`), MCP server (`/mcp`) and the `wavelet` command line.

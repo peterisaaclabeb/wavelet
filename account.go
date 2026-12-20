@@ -65,6 +65,7 @@ type Connector struct {
 	tgAPIID    int
 	tgAPIHash  string
 	tgChannels bool // TELEGRAM_CHANNELS: also keep broadcast channels' posts
+	tgHistory  int  // TELEGRAM_HISTORY: messages fetched per chat after logging in
 
 	amu      sync.Mutex
 	accounts []Account

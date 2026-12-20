@@ -81,6 +81,8 @@ type tgAccount struct {
 	login        *tgLogin
 	loginErr     string // why the last login failed
 	clientCancel context.CancelFunc
+	histDone     int // chats whose history has been fetched…
+	histTotal    int // …out of this many (0 = not fetching)
 
 	api       atomic.Pointer[telegram.Client] // while connected
 	linked    atomic.Bool
@@ -143,6 +145,9 @@ func (a *tgAccount) Status() AccountStatus {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s.PushName, s.Error = a.user, a.loginErr
+	if a.histTotal > 0 && a.histDone < a.histTotal {
+		s.History = fmt.Sprintf("fetching: %d of %d chats", a.histDone, a.histTotal)
+	}
 	if a.loggedOut && s.Error == "" {
 		s.Error = "logged out of Telegram (removed under Devices?): link it again"
 	}
@@ -409,6 +414,7 @@ func (a *tgAccount) runClient(ctx context.Context) error {
 			return err
 		}
 		a.connected.Store(true)
+		go a.fetchHistory(ctx, cl.API())
 		return gaps.Run(ctx, cl.API(), a.self.Load(), updates.AuthOptions{OnStart: func(context.Context) {
 			a.lg().Infof("Receiving Telegram messages")
 		}})

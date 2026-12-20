@@ -156,6 +156,7 @@ through the API (below).
 | `ALLOWED_HOSTS` | Extra host names allowed in requests, comma-separated (for a reverse proxy) | none |
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | Your own Telegram API ID and hash (see [Telegram](#telegram-in-progress)). Both empty = Telegram is off | none |
 | `TELEGRAM_CHANNELS` | Also keep posts from broadcast channels you follow (groups are always kept) | `false` |
+| `TELEGRAM_HISTORY` | Messages fetched from each chat after a Telegram account logs in (`0` = none) | `200` |
 | `LOG_LEVEL` | `DEBUG` (also logs message text), `INFO`, `WARN` | `INFO` |
 | `LISTEN` | Address to listen on (inside the container; native installs use `127.0.0.1:<port>`) | `:8780` |
 | `MEDIA_DIR` | Where media is saved (native installs) | `/data/media` |
@@ -228,7 +229,7 @@ All JSON. Times are ISO 8601 (`2026-12-17T20:25:00+02:00`).
 | `GET /api/health` | | `{"ok": true, "version": "..."}` |
 | `GET /api/status` | | `connected` (every linked account is), `linked` (any is), `accounts`, `database`, `version` |
 | `GET /api/settings` | | the settings in effect (no token or password) |
-| `GET /api/accounts` | | accounts: `account`, `network`, `device`, `push_name`, `connected`, `linked`, `linking`, `pair_code`, `pair_code_after`, `pair_paused`; for Telegram logins also `login_url`, `waiting_for_code`, `code_sent_via`, `waiting_for_password`, `password_hint`, `error` |
+| `GET /api/accounts` | | accounts: `account`, `network`, `device`, `push_name`, `connected`, `linked`, `linking`, `pair_code`, `pair_code_after`, `pair_paused`; for Telegram logins also `login_url`, `waiting_for_code`, `code_sent_via`, `waiting_for_password`, `password_hint`, `error`, and `history` while older messages are being fetched |
 | `GET /api/accounts/{account}` | | one account |
 | `POST /api/accounts` | `{"phone": "..."}` (empty = QR code in the logs) | starts linking; `{"ok": true, "account": "..."}`. Poll the account for `pair_code` |
 | `POST /api/accounts` (Telegram) | `{"network": "telegram", "phone": "..."}` (no phone = QR code) | starts a Telegram login as `tg:<number>`, or `tg:new` for a QR code (renamed once logged in) |
@@ -291,7 +292,9 @@ own pairing, connection and history. They share one database, media folder and s
 
 Wavelet logs in to Telegram as you, the way Telegram Desktop does (not as a bot), and shows up in Telegram under
 *Settings › Devices*. It stores new messages, edits and deletes as they arrive, and after a restart it catches up
-on what it missed. Fetching older history, media and sending come next (see [the design](docs/design/telegram.md)).
+on what it missed. Telegram doesn't send your history when you log in, so after the first login Wavelet fetches the
+latest `TELEGRAM_HISTORY` messages of each chat, slowly, in the background (`status` shows how far it has got).
+Media and sending come next (see [the design](docs/design/telegram.md)).
 
 Chats are named like the Bot API's IDs, with a `tg:` prefix: `tg:123` (a person), `tg:-456` (a basic group),
 `tg:-100789` (a supergroup or channel). Posts in broadcast channels are left out unless `TELEGRAM_CHANNELS=true`.

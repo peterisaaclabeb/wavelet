@@ -136,6 +136,9 @@ func (s *Store) DeleteTGAccount(ctx context.Context, account string) error {
 			return err
 		}
 	}
+	if _, err := tx.ExecContext(ctx, s.q(`DELETE FROM wa_state WHERE key = $1`), tgHistoryKey(account)); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

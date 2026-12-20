@@ -155,6 +155,14 @@ func main() {
 		log.Errorf("Telegram stays off: %v", err)
 	}
 	conn.tgChannels, _ = strconv.ParseBool(os.Getenv("TELEGRAM_CHANNELS"))
+	conn.tgHistory = 200
+	if v := strings.TrimSpace(os.Getenv("TELEGRAM_HISTORY")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			conn.tgHistory = n
+		} else {
+			log.Warnf("TELEGRAM_HISTORY must be a number of messages: using 200")
+		}
+	}
 	tgNames, err := st.TGAccounts(ctx)
 	if err != nil {
 		log.Errorf("Telegram accounts: %v", err)
@@ -449,7 +457,8 @@ type AccountStatus struct {
 	CodeSentVia     string `json:"code_sent_via,omitempty"`
 	WaitingPassword bool   `json:"waiting_for_password,omitempty"` // the account has a two-step verification password
 	PasswordHint    string `json:"password_hint,omitempty"`
-	Error           string `json:"error,omitempty"` // why the last login failed, or that the account was logged out
+	Error           string `json:"error,omitempty"`   // why the last login failed, or that the account was logged out
+	History         string `json:"history,omitempty"` // Telegram: how far fetching older messages has got
 }
 
 type Status struct {

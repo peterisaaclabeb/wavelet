@@ -268,6 +268,9 @@ func printAccounts(list []AccountStatus) {
 		case a.Error != "":
 			details = a.Error
 		}
+		if a.History != "" {
+			details += ", history " + a.History
+		}
 		fmt.Printf("%-16s %-13s %s\n", a.Account, state, details)
 	}
 }
