@@ -62,8 +62,9 @@ type Connector struct {
 	defaultPhone string // PAIR_PHONE: the number `link` uses when none is given
 
 	// Telegram (off while tgAPIID is 0)
-	tgAPIID   int
-	tgAPIHash string
+	tgAPIID    int
+	tgAPIHash  string
+	tgChannels bool // TELEGRAM_CHANNELS: also keep broadcast channels' posts
 
 	amu      sync.Mutex
 	accounts []Account

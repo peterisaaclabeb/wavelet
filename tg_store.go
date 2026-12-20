@@ -156,3 +156,16 @@ func (s *Store) TGAccounts(ctx context.Context) ([]string, error) {
 	}
 	return out, rows.Err()
 }
+
+// DeleteMessagesByID marks Telegram messages deleted by ID alone. Telegram's delete update for private chats and basic
+// groups names only message IDs, which are unique per account across those chats (not in channels and supergroups,
+// whose deletes name the chat).
+func (s *Store) DeleteMessagesByID(ctx context.Context, account string, ids []string) error {
+	for _, id := range ids {
+		if _, err := s.db.ExecContext(ctx, s.q(`UPDATE wa_messages SET deleted = true
+			WHERE account = $1 AND id = $2 AND chat_jid LIKE 'tg:%' AND chat_jid NOT LIKE 'tg:-100%'`), account, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}

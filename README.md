@@ -151,6 +151,7 @@ through the API (below).
 | `API_TOKEN` | When set, every request needs `Authorization: Bearer <token>` (the CLI sends it itself) | none |
 | `ALLOWED_HOSTS` | Extra host names allowed in requests, comma-separated (for a reverse proxy) | none |
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | Your own Telegram API ID and hash (see [Telegram](#telegram-in-progress)). Both empty = Telegram is off | none |
+| `TELEGRAM_CHANNELS` | Also keep posts from broadcast channels you follow (groups are always kept) | `false` |
 | `LOG_LEVEL` | `DEBUG` (also logs message text), `INFO`, `WARN` | `INFO` |
 | `LISTEN` | Address to listen on (inside the container; native installs use `127.0.0.1:<port>`) | `:8780` |
 | `MEDIA_DIR` | Where media is saved (native installs) | `/data/media` |
@@ -285,8 +286,11 @@ own pairing, connection and history. They share one database, media folder and s
 ## Telegram (in progress)
 
 Wavelet logs in to Telegram as you, the way Telegram Desktop does (not as a bot), and shows up in Telegram under
-*Settings › Devices*. So far it can log in and stay logged in; storing messages comes next (see
-[the design](docs/design/telegram.md)).
+*Settings › Devices*. It stores new messages, edits and deletes as they arrive, and after a restart it catches up
+on what it missed. Fetching older history, media and sending come next (see [the design](docs/design/telegram.md)).
+
+Chats are named like the Bot API's IDs, with a `tg:` prefix: `tg:123` (a person), `tg:-456` (a basic group),
+`tg:-100789` (a supergroup or channel). Posts in broadcast channels are left out unless `TELEGRAM_CHANNELS=true`.
 
 1. Get your own API ID and hash at [my.telegram.org](https://my.telegram.org), under *API development tools*.
    Telegram doesn't allow apps to share them, so every install needs its own.

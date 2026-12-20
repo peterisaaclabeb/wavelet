@@ -154,6 +154,7 @@ func main() {
 	if conn.tgAPIID, conn.tgAPIHash, err = telegramConfig(os.Getenv("TELEGRAM_API_ID"), os.Getenv("TELEGRAM_API_HASH")); err != nil {
 		log.Errorf("Telegram stays off: %v", err)
 	}
+	conn.tgChannels, _ = strconv.ParseBool(os.Getenv("TELEGRAM_CHANNELS"))
 	tgNames, err := st.TGAccounts(ctx)
 	if err != nil {
 		log.Errorf("Telegram accounts: %v", err)

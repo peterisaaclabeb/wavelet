@@ -17,6 +17,7 @@ import (
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/auth/qrlogin"
+	"github.com/gotd/td/telegram/updates"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 	"github.com/mdp/qrterminal/v3"
@@ -85,6 +86,7 @@ type tgAccount struct {
 	linked    atomic.Bool
 	connected atomic.Bool
 	removed   atomic.Bool
+	self      atomic.Int64 // the logged-in user's ID
 }
 
 // tgLogin is a login in progress. phone "" = by QR code.
@@ -354,9 +356,16 @@ func (a *tgAccount) runClient(ctx context.Context) error {
 	}
 	disp := tg.NewUpdateDispatcher()
 	scanned := qrlogin.OnLoginToken(disp)
+	// The updates manager keeps where syncing left off, and catches up on what was missed after a restart.
+	store := tgStateStorage{a}
+	gaps := updates.New(updates.Config{Handler: a.tgUpdateHandler(), Storage: store, AccessHasher: store,
+		UserAccessHasher: store, MaxChannelDifferenceConcurrency: 4})
 	cl := telegram.NewClient(a.tgAPIID, a.tgAPIHash, telegram.Options{
 		SessionStorage: tgSessionStorage{a},
-		UpdateHandler:  disp,
+		UpdateHandler: telegram.UpdateHandlerFunc(func(ctx context.Context, u tg.UpdatesClass) error {
+			_ = disp.Handle(ctx, u) // the QR login's token updates
+			return gaps.Handle(ctx, u)
+		}),
 		Device: telegram.DeviceConfig{DeviceModel: env("DEVICE_NAME", "Wavelet"), SystemVersion: runtime.GOOS,
 			AppVersion: version, SystemLangCode: "en", LangCode: "en"},
 		OnConnectionState: func(s telegram.ConnectionState) {
@@ -400,8 +409,9 @@ func (a *tgAccount) runClient(ctx context.Context) error {
 			return err
 		}
 		a.connected.Store(true)
-		<-ctx.Done() // receiving messages comes in the next step
-		return ctx.Err()
+		return gaps.Run(ctx, cl.API(), a.self.Load(), updates.AuthOptions{OnStart: func(context.Context) {
+			a.lg().Infof("Receiving Telegram messages")
+		}})
 	})
 }
 
@@ -461,6 +471,7 @@ func (a *tgAccount) loggedIn(ctx context.Context, u *tg.User) error {
 	a.saved, a.loggedOut, a.login, a.loginErr = true, false, nil, ""
 	log := a.log
 	a.mu.Unlock()
+	a.self.Store(u.ID)
 	a.linked.Store(true)
 	log.Infof("Logged in to Telegram")
 	return nil
