@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest something Wavelet should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The task or problem, in your own words. What do you do today instead?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How you picture it working
+      description: An API call, a CLI command, an MCP tool, a setting... whatever fits.
+  - type: dropdown
+    id: network
+    attributes:
+      label: Network
+      options:
+        - WhatsApp
+        - Telegram
+        - Another network
+        - Not specific

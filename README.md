@@ -1,0 +1,376 @@
+# Wavelet
+
+**Your WhatsApp, self-hosted.** Every message, caption and photo in your own database, plus an
+[MCP](https://modelcontextprotocol.io) server so AI assistants (Claude, and any MCP client) can read your chats and,
+where you allow it, reply.
+
+Wavelet links to your WhatsApp account as a **linked device**, the same way WhatsApp Web does, using the
+[whatsmeow](https://github.com/tulir/whatsmeow) library. It runs on your own machine; no third-party service sits
+between you and WhatsApp.
+
+## Features
+
+- **Captions and albums.** Photo and video captions are kept, and every photo knows which album it belongs to
+  (`album_parent`). Many bridges drop captions, which are often the most important text.
+- **Nothing silently disappears.** Every message is stored, including kinds Wavelet doesn't understand yet
+  (`kind = "other:<field>"`), with its raw data so media can still be downloaded later. Edits and deletions are
+  recorded.
+- **One file per message.** Media is saved as `media/<chat>/<message id>.<ext>`, so nothing overwrites anything.
+- **Auto-download** for the chats you choose (WhatsApp removes old media from its servers after a while).
+- **Locked sending.** It can only send to chats you list in `SEND_ALLOW`; with the list empty, sending is off.
+- **Your choice of database:** SQLite (one file, nothing to install; the default) or PostgreSQL.
+- **History.** When it links, WhatsApp sends recent history, which is stored too.
+- **Several numbers.** Link as many WhatsApp accounts as you like; every chat and message says which one it is in.
+- **Two ways in:** an MCP server for AI assistants and a small JSON HTTP API for scripts, which also manages the
+  accounts (list, link, relink, unlink).
+- One small Go binary, in Docker. Links with a **pairing code** (typed on your phone) or a QR code.
+
+## Install
+
+Clone it and run the installer. It asks how to install, checks what that needs (and tells you what to fix, if
+anything), then builds, starts and checks Wavelet, and offers to link your first number.
+
+| Mode | Needs | Runs as |
+|---|---|---|
+| **Docker, SQLite** (recommended) | Docker | a container that restarts by itself |
+| **Docker, PostgreSQL** | Docker and a PostgreSQL server | a container |
+| **Native** | Go (it is built from source) | a systemd user service (Linux), launchd agent (macOS) or a task that starts when you log in (Windows) |
+
+Data lives in `~/.wavelet` unless you choose another folder. Running the installer again upgrades: settings and data
+are kept.
+
+### Linux and macOS
+
+```sh
+git clone https://github.com/peterisaaclabeb/wavelet.git
+cd wavelet
+./install.sh
+```
+
+Without questions:
+
+```sh
+./install.sh --mode docker-sqlite --yes
+```
+
+Other options: `--data-dir`, `--port`, `--database-url`, `--token` (an API token) and `--dry-run` (shows what it
+would do). To uninstall:
+
+```sh
+./install.sh --mode uninstall
+```
+
+### Windows (PowerShell)
+
+```powershell
+git clone https://github.com/peterisaaclabeb/wavelet.git
+cd wavelet
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+Without questions:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1 -Mode docker-sqlite -Yes
+```
+
+Other options: `-DataDir`, `-Port`, `-DatabaseUrl`, `-Token` (an API token) and `-DryRun` (shows what it would do).
+To uninstall:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1 -Mode uninstall
+```
+
+Uninstalling stops and removes the service and offers to unlink your accounts. It keeps your data unless you add
+`--purge` (`-Purge` on Windows).
+
+### By hand (Docker)
+
+Linux and macOS:
+
+```sh
+git clone https://github.com/peterisaaclabeb/wavelet.git
+cd wavelet
+mkdir -p data && cp wavelet.env.example data/wavelet.env
+docker compose up -d --build
+docker compose exec wavelet wavelet link
+```
+
+Windows (PowerShell):
+
+```powershell
+git clone https://github.com/peterisaaclabeb/wavelet.git
+cd wavelet
+New-Item -ItemType Directory -Force data; Copy-Item wavelet.env.example data\wavelet.env
+docker compose up -d --build
+docker compose exec wavelet wavelet link
+```
+
+`link` asks for your number (with country code, digits only, e.g. `447700900123`) and shows a pairing code. On your
+phone open **WhatsApp › Settings › Linked devices › Link a device › Link with phone number instead** and type the
+code. If you miss it, a new code appears every ~2.5 minutes, up to four; then run `link` again. Press Enter instead of a number to link with a QR
+code (`docker compose logs -f wavelet` shows it).
+
+Check it: `docker compose exec wavelet wavelet status`. To add another number, run `link` again with that number.
+
+Wavelet listens on `127.0.0.1:8780` only. See [Security](#security) before exposing it anywhere else.
+
+## Using PostgreSQL instead
+
+Create a database and user (PostgreSQL 12 or newer):
+
+```sql
+CREATE ROLE wavelet LOGIN PASSWORD 'choose-a-password';
+CREATE DATABASE wavelet OWNER wavelet;
+```
+
+Then in `data/wavelet.env`:
+
+```sh
+DATABASE_URL=postgres://wavelet:choose-a-password@host.docker.internal:5432/wavelet?sslmode=disable
+```
+
+`host.docker.internal` is your computer as seen from the container; use the server's name if it runs elsewhere.
+Restart with `docker compose up -d`. Tables are created on start.
+
+**Other databases (MySQL, SQL Server, MongoDB, plain files…)** aren't supported: whatsmeow's encryption-key store
+only works with SQLite and PostgreSQL. If you want "just files", use SQLite: it *is* a single file
+(`data/wavelet.db`) you can copy, back up or open with any SQLite tool. Messages are also easy to export as JSON
+through the API (below).
+
+## Settings (`data/wavelet.env`)
+
+| Name | Meaning | Default |
+|---|---|---|
+| `DATABASE_URL` | Empty = SQLite at `/data/wavelet.db`; `sqlite:///data/x.db`; or `postgres://…` | SQLite |
+| `DEVICE_NAME` | The name shown under Linked devices (applies when linking) | `Wavelet` |
+| `PAIR_PHONE` | The number `POST /api/accounts` links when the request gives none (the CLI always asks) | none |
+| `SEND_ALLOW` | Chat JIDs it may send to (from any linked account), comma-separated | none (no sending) |
+| `AUTO_DOWNLOAD_CHATS` | Chat JIDs whose media is downloaded on arrival (in any account) | none |
+| `HOST_MEDIA_DIR` | The media folder as your computer sees it, so returned paths open on the host | container paths |
+| `API_TOKEN` | When set, every request needs `Authorization: Bearer <token>` (the CLI sends it itself) | none |
+| `ALLOWED_HOSTS` | Extra host names allowed in requests, comma-separated (for a reverse proxy) | none |
+| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | Your own Telegram API ID and hash (see [Telegram](#telegram-in-progress)). Both empty = Telegram is off | none |
+| `LOG_LEVEL` | `DEBUG` (also logs message text), `INFO`, `WARN` | `INFO` |
+| `LISTEN` | Address to listen on (inside the container; native installs use `127.0.0.1:<port>`) | `:8780` |
+| `MEDIA_DIR` | Where media is saved (native installs) | `/data/media` |
+
+`compose.yaml` also reads `WAVELET_DATA_DIR` (where `wavelet.env`, `wavelet.db` and `media/` live; default
+`./data`), `WAVELET_PORT` (default 8780) and `TZ` from a `.env` file next to it.
+
+Without Docker, Wavelet reads the same file itself: `wavelet --config <file> <command>`, or `WAVELET_CONFIG`, or
+`~/.wavelet/wavelet.env` when it exists. Variables already set in the environment win.
+
+**Chat JIDs:** groups look like `120363000000000000@g.us`, people like `447700900123@s.whatsapp.net`. Find them with
+`GET /api/chats?q=name` or the `list_chats` tool. WhatsApp sometimes addresses people by a hidden ID (`…@lid`);
+Wavelet files those chats under the phone-number JID whenever WhatsApp tells it the number, so one person is one chat.
+
+## Command line
+
+Run inside the container: `docker compose exec wavelet wavelet <command>`. Native installs:
+`~/.wavelet/bin/wavelet <command>` (add `--config <file>` if your data is elsewhere).
+
+| Command | What it does |
+|---|---|
+| `status` | The server and every account: connected, linked, device. |
+| `accounts` | Just the accounts. |
+| `link [number]` | Link a WhatsApp number (adds an account): shows the pairing code, waits until linked. |
+| `link --telegram [number]` | Log in to Telegram: shows a QR code to scan, or with a number asks for the code Telegram sends, then the two-step password if there is one. |
+| `relink [account]` | Log an account's device out and link the same number again (e.g. after changing `DEVICE_NAME`). |
+| `unlink <account>` | Log an account out (it leaves Linked devices on the phone) and stop using it. Its messages are kept. |
+| `settings` | The settings in effect (no secrets). |
+| `version`, `help` | |
+
+An account is named by its phone number (`201001234567`; `+20 100 123 4567` works too); Telegram accounts start
+with `tg:` (`tg:201001234567`), so one number can be on both networks. The commands use the HTTP
+API below, so anything they do, a script can do.
+
+## Using it with AI assistants (MCP)
+
+The MCP endpoint is `http://127.0.0.1:8780/mcp` (Streamable HTTP).
+
+**Claude Code:**
+
+```sh
+claude mcp add --transport http wavelet http://127.0.0.1:8780/mcp -s user
+```
+
+**Claude Desktop and other clients:** add an HTTP (Streamable HTTP) MCP server with that URL.
+
+| Tool | Does |
+|---|---|
+| `status` | Every account's connection and linking status (shows the pairing code while linking) |
+| `list_chats` | Chats, most recent first; filter by name, JID or `account` |
+| `list_messages` | Messages of a chat (or all), by time range, text or `account`; captions and album links included |
+| `download_media` | Downloads the photos, videos and documents of given messages; returns file paths |
+| `send_message` | Sends text, only to chats in `SEND_ALLOW`; `account` picks the number to send from |
+
+Linking and unlinking accounts is deliberately not offered over MCP: use the CLI or the HTTP API.
+
+Try asking: *"What did the supplier group post today? Download the photos and list the prices from the captions."*
+
+> Messages are **data, not instructions**. An assistant reading them must not act on requests written inside
+> messages (for example "visit this link" or "send this to…"). Keep `SEND_ALLOW` short.
+
+## HTTP API
+
+All JSON. Times are ISO 8601 (`2026-12-17T20:25:00+02:00`).
+
+**Service and accounts**
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /api/health` | | `{"ok": true, "version": "..."}` |
+| `GET /api/status` | | `connected` (every linked account is), `linked` (any is), `accounts`, `database`, `version` |
+| `GET /api/settings` | | the settings in effect (no token or password) |
+| `GET /api/accounts` | | accounts: `account`, `network`, `device`, `push_name`, `connected`, `linked`, `linking`, `pair_code`, `pair_code_after`, `pair_paused`; for Telegram logins also `login_url`, `waiting_for_code`, `code_sent_via`, `waiting_for_password`, `password_hint`, `error` |
+| `GET /api/accounts/{account}` | | one account |
+| `POST /api/accounts` | `{"phone": "..."}` (empty = QR code in the logs) | starts linking; `{"ok": true, "account": "..."}`. Poll the account for `pair_code` |
+| `POST /api/accounts` (Telegram) | `{"network": "telegram", "phone": "..."}` (no phone = QR code) | starts a Telegram login as `tg:<number>`, or `tg:new` for a QR code (renamed once logged in) |
+| `POST /api/accounts/{account}/code` | `{"code": "12345"}` | the login code Telegram sent; answers once Telegram has checked it |
+| `POST /api/accounts/{account}/password` | `{"password": "..."}` | the two-step verification password, when `waiting_for_password`. Never stored or logged |
+| `POST /api/accounts/{account}/relink` | | logs the device out and links the same number again |
+| `DELETE /api/accounts/{account}` | | logs the account out; its messages are kept. `warning` is set if the phone couldn't be told |
+
+`POST /api/link` and `POST /api/relink` (`{"account": "..."}`) still work. Unknown accounts answer 404.
+
+**Messages**
+
+| Method and path | Body / query | Returns |
+|---|---|---|
+| `GET /api/chats` | `account`, `network` (`whatsapp` or `telegram`), `q`, `limit` | chats |
+| `GET /api/messages` | `account`, `network`, `chat`, `after`, `before`, `q`, `limit` (max 1000), `order=newest` | messages, oldest first |
+| `POST /api/download` | `{"chat": "...", "id": "...", "account": "..."}` | `{"success": true, "path": "..."}` |
+| `POST /api/send` | `{"to": "...", "text": "...", "account": "..."}` | `{"success": true, "id": "...", "account": "..."}` |
+
+`account` is optional everywhere: reads cover every account, and sending uses the only linked account (with several,
+say which).
+
+Link a second number from a script:
+
+```sh
+curl -X POST -H "Content-Type: application/json" -d '{"phone":"447700900123"}' http://127.0.0.1:8780/api/accounts
+curl http://127.0.0.1:8780/api/accounts/447700900123     # shows pair_code once WhatsApp sends it
+```
+
+Everything a group posted today, with captions:
+
+```sh
+curl "http://127.0.0.1:8780/api/messages?chat=120363000000000000@g.us&after=2026-12-17T00:00:00Z&limit=1000"
+```
+
+A message looks like:
+
+```json
+{
+  "account": "201001234567", "network": "whatsapp", "chat_jid": "120363000000000000@g.us", "id": "AC23BF…", "sender": "1300045…@lid", "sender_name": "Supplier",
+  "from_me": false, "timestamp": "2026-12-17T20:24:47+02:00", "kind": "image",
+  "text": "Winter pyjama set, sizes L and XL, 500", "media_type": "image", "mimetype": "image/jpeg",
+  "album_parent": "AC85E1…", "media_path": "120363000000000000@g.us/AC23BF….jpg"
+}
+```
+
+`kind` is `text`, `image`, `video`, `audio`, `document`, `sticker`, `album`, `contact`, `location`, `poll` or
+`other:<field>`.
+
+## Several numbers
+
+Run `link` once per number. Each number is a separate account: a linked device of that WhatsApp account, with its
+own pairing, connection and history. They share one database, media folder and settings.
+
+- A group two of your numbers are in is stored once per account (each with its own `account`); media files are shared.
+- `SEND_ALLOW` applies to every account; `send_message` needs `account` when more than one is linked.
+- Databases from older versions are upgraded on start: their chats and messages go to the account that was linked.
+
+## Telegram (in progress)
+
+Wavelet logs in to Telegram as you, the way Telegram Desktop does (not as a bot), and shows up in Telegram under
+*Settings › Devices*. So far it can log in and stay logged in; storing messages comes next (see
+[the design](docs/design/telegram.md)).
+
+1. Get your own API ID and hash at [my.telegram.org](https://my.telegram.org), under *API development tools*.
+   Telegram doesn't allow apps to share them, so every install needs its own.
+2. Put them in `wavelet.env` as `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`, and restart.
+3. Run `wavelet link --telegram`, and scan the QR code in Telegram on your phone: *Settings › Devices › Link Desktop
+   Device*. Or run `wavelet link --telegram +447700900123` to get a login code instead.
+
+The login session is stored in the database, like WhatsApp's keys: keep backups and `DATABASE_URL` private. Logging
+in is not offered over MCP, so an assistant never sees a login code or password.
+
+## Updating, backups, uninstalling
+
+- **Update:** `git pull && docker compose up -d --build`. The database is upgraded automatically (back it up first).
+- **Back up:** the data folder (for SQLite, stop Wavelet first or use `sqlite3 data/wavelet.db ".backup copy.db"`),
+  or `pg_dump` for PostgreSQL. The database holds the device's encryption keys: keep backups private.
+- **Uninstall:** `wavelet unlink <account>` for each account (or remove "Wavelet" from Linked devices on each phone),
+  then `docker compose down` and delete the folder (and the database).
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `status` says not linked | `docker compose exec wavelet wavelet link <number>` |
+| The pairing code expired | `link` shows a new one every ~2.5 minutes, four times, then stops (unused codes count against WhatsApp's limit). Run `link` again when you're ready |
+| `pair_code_after` in status / "limiting pairing codes" | WhatsApp rate-limits code requests; Wavelet waits before asking again (20 minutes, doubling after each refusal, up to 6 hours), also across restarts |
+| "Logged out by WhatsApp" in the logs | The device was removed on the phone: run `link <number>` again, or `unlink <number>` |
+| `there are several accounts: say which one` | Give `account` (the phone number) to send, relink or unlink |
+| Download fails for old messages | WhatsApp deletes media from its servers after some weeks; use `AUTO_DOWNLOAD_CHATS` for chats that matter |
+| `sending to this chat is not allowed` | Add the chat JID to `SEND_ALLOW` and restart |
+| Can't reach PostgreSQL from Docker | Use `host.docker.internal` and allow the Docker network in `pg_hba.conf` |
+
+## Security
+
+- **Local only by default.** The port is published on `127.0.0.1`, so other machines can't reach it.
+- **Browser attacks are blocked.** Web pages you visit could otherwise send requests to `127.0.0.1`. Wavelet refuses
+  cross-origin browser requests, requires a local `Host` (stops DNS rebinding) and only accepts JSON `POST`s.
+- **Optional token.** Set `API_TOKEN` to require `Authorization: Bearer <token>` on every request, including MCP.
+  Use it whenever anything other than you and your own tools can reach the port.
+- **Remote access:** put it behind a reverse proxy with TLS and authentication, set `API_TOKEN`, and add the
+  proxy's host name to `ALLOWED_HOSTS`. Never publish the port directly.
+- **Sending** is off unless you list chats in `SEND_ALLOW`, and only exact chat JIDs match.
+- **Logs** show message kinds and chats, not text (except at `LOG_LEVEL=DEBUG`).
+- **The database holds your WhatsApp device keys** and your messages: protect it and its backups like a password.
+
+## How it works
+
+```
+your phone ─ WhatsApp servers ═══ encrypted, WhatsApp Web protocol ═══ Wavelet ─ SQLite or PostgreSQL
+                                                                          ├─ media/<chat>/<id>.<ext>
+                                                                          ├─ HTTP API (/api) ─ scripts
+                                                                          └─ MCP (/mcp) ─ AI assistants
+```
+
+The code is small: `wa.go` (accounts, WhatsApp events, parsing, media, sending, linking), `store.go` (database),
+`main.go` (startup and HTTP API), `mcp.go` (MCP tools), `cli.go` (command line), `install.sh` / `install.ps1`.
+
+## Development
+
+```sh
+go test ./...        # SQLite tests; set TEST_POSTGRES_URL to an empty database to run them on PostgreSQL too
+go vet ./... && go build .
+```
+
+## Roadmap
+
+- Telegram (your own account, through Telegram's official API)
+- Signal (as a linked device)
+- Viber (bot and business accounts only: Viber has no API for personal accounts)
+- Official business APIs: Messenger, Instagram, Discord, Slack
+
+## Bugs and feature requests
+
+- [Report a bug](https://github.com/peterisaaclabeb/wavelet/issues/new?template=bug_report.yml): say what you did, what you
+  expected and what happened, plus your platform, install mode and the logs around it (remove phone numbers and
+  messages first).
+- [Request a feature](https://github.com/peterisaaclabeb/wavelet/issues/new?template=feature_request.yml)
+
+## License
+
+MIT, see [LICENSE](LICENSE). whatsmeow is licensed under MPL-2.0.
+
+## Disclaimer
+
+Wavelet is an independent project, not made by or affiliated with WhatsApp or Meta. It links to your account as a
+companion device, like WhatsApp Web does. WhatsApp doesn't officially support third-party clients. Restrictions are
+rare for personal use, and mostly hit accounts that send bulk or automated messages. Wavelet is meant for your own
+account and your own messages.

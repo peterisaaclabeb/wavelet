@@ -1,0 +1,20 @@
+# Wavelet (see README.md). Runs in Docker; data lives in WAVELET_DATA_DIR (default ./data, set it in .env):
+# wavelet.env (settings), wavelet.db (when using SQLite) and media/. WAVELET_PORT changes the local port.
+name: wavelet
+services:
+  wavelet:
+    build:
+      context: .
+      args:
+        VERSION: ${WAVELET_VERSION:-dev}
+    image: wavelet
+    restart: unless-stopped
+    env_file: ${WAVELET_DATA_DIR:-./data}/wavelet.env
+    environment:
+      TZ: ${TZ:-UTC}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ${WAVELET_DATA_DIR:-./data}:/data
+    ports:
+      - "127.0.0.1:${WAVELET_PORT:-8780}:8780"

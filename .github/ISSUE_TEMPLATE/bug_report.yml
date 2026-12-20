@@ -1,0 +1,64 @@
+name: Bug report
+description: Something in Wavelet doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Please remove phone numbers, names and message text from anything you paste: issues are public.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `wavelet link`
+        2. ...
+  - type: dropdown
+    id: network
+    attributes:
+      label: Network
+      options:
+        - WhatsApp
+        - Telegram
+        - Both / not specific
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Install mode
+      options:
+        - Docker, SQLite
+        - Docker, PostgreSQL
+        - Native
+        - Other / by hand
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux
+        - macOS
+        - Windows
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Wavelet version or commit
+      description: "`wavelet status` shows the version; if it says `dev`, give the commit (`git log --oneline -1`)."
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "The lines around the problem, e.g. from `docker compose logs --tail 100 wavelet`. Remove phone numbers and messages first."
+      render: text
