@@ -1,0 +1,26 @@
+# Changelog
+
+What changed in each release. Versions follow [Semantic Versioning](https://semver.org); until 1.0, a minor version
+(0.x) may change settings or the API, and says so here.
+
+## Unreleased
+
+First public release.
+
+### WhatsApp
+- Links as a companion device (pairing code or QR), and keeps every message, caption and media reference in
+  PostgreSQL or SQLite, including the history WhatsApp sends when you link.
+- Several accounts (phone numbers) at once, each with its own chats.
+- Edits and deletes are recorded; albums are grouped; media is downloaded on request or automatically for chosen
+  chats (`AUTO_DOWNLOAD_CHATS`).
+- Sending, only to the chats listed in `SEND_ALLOW`.
+
+### Telegram (in progress)
+- Logs in as your own account by QR code or login code, with the two-step password.
+- Stores new messages, edits and deletes as they arrive, and catches up after a restart. Broadcast channels are
+  kept only with `TELEGRAM_CHANNELS=true`.
+
+### Everything else
+- HTTP API (`/api`), MCP server (`/mcp`) and the `wavelet` command line.
+- Installers for Linux, macOS and Windows (Docker with SQLite or PostgreSQL, or a native service).
+- Release binaries and a multi-arch Docker image on ghcr.io.

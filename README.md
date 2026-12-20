@@ -1,5 +1,9 @@
 # Wavelet
 
+[![CI](https://github.com/peterisaaclabeb/wavelet/actions/workflows/ci.yml/badge.svg)](https://github.com/peterisaaclabeb/wavelet/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Go](https://img.shields.io/github/go-mod/go-version/peterisaaclabeb/wavelet)](go.mod)
+
 **Your WhatsApp, self-hosted.** Every message, caption and photo in your own database, plus an
 [MCP](https://modelcontextprotocol.io) server so AI assistants (Claude, and any MCP client) can read your chats and,
 where you allow it, reply.
@@ -367,6 +371,9 @@ go vet ./... && go build .
   expected and what happened, plus your platform, install mode and the logs around it (remove phone numbers and
   messages first).
 - [Request a feature](https://github.com/peterisaaclabeb/wavelet/issues/new?template=feature_request.yml)
+
+Pull requests are welcome too: see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as
+[SECURITY.md](SECURITY.md) explains. What changed in each release is in the [CHANGELOG](CHANGELOG.md).
 
 ## License
 
