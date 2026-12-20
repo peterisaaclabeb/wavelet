@@ -1,0 +1,29 @@
+# Release binaries for tagged versions (see .github/workflows/release.yml).
+version: 2
+
+builds:
+  - env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "wavelet_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE, README.md, wavelet.env.example]
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github
+  filters:
+    exclude: ["^Merge "]
+
+release:
+  footer: |
+    **Docker:** `docker pull ghcr.io/peterisaaclabeb/wavelet:{{ .Version }}`, or see the README's Install section.
