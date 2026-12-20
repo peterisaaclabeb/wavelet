@@ -15,13 +15,14 @@ First public release.
   chats (`AUTO_DOWNLOAD_CHATS`).
 - Sending, only to the chats listed in `SEND_ALLOW`.
 
-### Telegram (in progress)
+### Telegram (beta)
 - Logs in as your own account by QR code or login code, with the two-step password.
 - Stores new messages, edits and deletes as they arrive, and catches up after a restart. Broadcast channels are
   kept only with `TELEGRAM_CHANNELS=true`.
 - After the first login, fetches the latest `TELEGRAM_HISTORY` (200) messages of each chat, with the chats' names.
 - Downloads media on request (or on arrival with `AUTO_DOWNLOAD_CHATS`), refreshing expired file references.
 - Sends text to `tg:` chats listed in `SEND_ALLOW`.
+- The installers can set it up (they check the API ID and hash), and the MCP tools describe `tg:` chats.
 
 ### Everything else
 - HTTP API (`/api`), MCP server (`/mcp`) and the `wavelet` command line.

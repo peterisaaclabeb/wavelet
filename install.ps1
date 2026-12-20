@@ -16,6 +16,8 @@
   powershell -ExecutionPolicy Bypass -File install.ps1
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File install.ps1 -Mode docker-sqlite -Yes
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File install.ps1 -TelegramApiId 12345 -TelegramApiHash 0123456789abcdef0123456789abcdef
 #>
 param(
     [ValidateSet('', 'docker-sqlite', 'docker-postgres', 'native', 'uninstall')]
@@ -26,7 +28,9 @@ param(
     [switch]$Token,   # require an API token (one is generated)
     [switch]$Yes,     # don't ask: use the defaults
     [switch]$DryRun,  # show what would be done
-    [switch]$Purge    # with uninstall: also delete the data folder
+    [switch]$Purge,   # with uninstall: also delete the data folder
+    [string]$TelegramApiId = '',    # set up Telegram too (from my.telegram.org)
+    [string]$TelegramApiHash = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -219,6 +223,19 @@ if ($Mode -eq 'docker-postgres') {
     }
 }
 
+# ---------- Telegram ----------
+
+if (-not $TelegramApiId) { $TelegramApiId = "$($settings['TELEGRAM_API_ID'])" }
+if (-not $TelegramApiHash) { $TelegramApiHash = "$($settings['TELEGRAM_API_HASH'])" }
+if (-not $TelegramApiId -and -not $TelegramApiHash -and -not $Yes -and
+    (Confirm-Step 'Set up Telegram too? (needs your own API ID from my.telegram.org)' $false)) {
+    Say "On https://my.telegram.org, log in, open 'API development tools' and create an app (any name)." 'DarkGray'
+    $TelegramApiId = Ask 'api_id' ''
+    $secure = Read-Host 'api_hash (not shown)' -AsSecureString
+    $TelegramApiHash = [System.Net.NetworkCredential]::new('', $secure).Password.Trim()
+}
+$telegram = [bool]($TelegramApiId -or $TelegramApiHash)
+
 # ---------- checks ----------
 
 $problems = New-Object System.Collections.ArrayList
@@ -296,6 +313,10 @@ if ($Mode -eq 'native') {
     Check (-not $running) 'the Docker Wavelet using this data folder is not running' 'run: install.ps1 -Mode uninstall (keeps your data), then install again'
 }
 
+if ($telegram) {
+    Check (($TelegramApiId -match '^\d+$') -and ($TelegramApiHash -match '^[0-9a-fA-F]{32}$')) 'Telegram API ID and hash look right' 'api_id is a number and api_hash 32 letters and digits, as my.telegram.org shows them'
+}
+
 if ($problems.Count -gt 0) {
     Say ''
     Say "Can't install yet. Fix these, then run the installer again:" 'Red'
@@ -341,6 +362,8 @@ if ($docker) {
     $newSettings['HOST_MEDIA_DIR'] = ''
     $newSettings['LISTEN'] = "127.0.0.1:$Port"  # local only: without Docker nothing else guards the port
 }
+if ($telegram -and $settings['TELEGRAM_API_ID'] -ne $TelegramApiId) { $newSettings['TELEGRAM_API_ID'] = $TelegramApiId }
+if ($telegram -and $settings['TELEGRAM_API_HASH'] -ne $TelegramApiHash) { $newSettings['TELEGRAM_API_HASH'] = $TelegramApiHash }
 if ($Token -and -not $apiToken) { $apiToken = New-Token; $newSettings['API_TOKEN'] = $apiToken }
 if ($newSettings.Count -gt 0) { Invoke-Step "update settings in $envPath" { Set-EnvValues $envPath $newSettings } }
 
@@ -405,6 +428,7 @@ Say ''
 Say 'Manage it with:'
 Say "  $cli status          accounts and their state"
 Say "  $cli link <number>   link a WhatsApp number"
+if ($telegram) { Say "  $cli link --telegram link a Telegram account (QR code, or add a number for a login code)" }
 Say "  $cli unlink <number> remove one"
 Say "  or the HTTP API: http://127.0.0.1:$Port/api/accounts (see README)"
 Say "Claude Code: claude mcp add --transport http wavelet http://127.0.0.1:$Port/mcp -s user"
@@ -415,5 +439,13 @@ if (-not $Yes -and (Confirm-Step 'Link a WhatsApp number now?' $true)) {
         try { Invoke-Native { docker compose exec wavelet wavelet link } } finally { Pop-Location }
     } else {
         & $exe --config $envPath link
+    }
+}
+if (-not $Yes -and $telegram -and (Confirm-Step 'Link a Telegram account now?' $true)) {
+    if ($docker) {
+        Push-Location $Repo
+        try { Invoke-Native { docker compose exec wavelet wavelet link --telegram } } finally { Pop-Location }
+    } else {
+        & $exe --config $envPath link --telegram
     }
 }

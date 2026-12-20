@@ -14,10 +14,11 @@
 #   uninstall        Stops and removes the service (data is kept unless --purge)
 #
 # Options: --data-dir DIR  --port N  --database-url URL  --token (require an API token)  --yes  --dry-run  --purge
+#          --telegram-api-id ID --telegram-api-hash HASH (set up Telegram too; from my.telegram.org)
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MODE="" DATA_DIR="" PORT="" DATABASE_URL_IN="" TOKEN=0 YES=0 DRY=0 PURGE=0
+MODE="" DATA_DIR="" PORT="" DATABASE_URL_IN="" TOKEN=0 YES=0 DRY=0 PURGE=0 TG_ID="" TG_HASH=""
 SERVICE=wavelet
 OS="$(uname -s)"
 
@@ -31,7 +32,9 @@ while [ $# -gt 0 ]; do
     --yes|-y) YES=1 ;;
     --dry-run) DRY=1 ;;
     --purge) PURGE=1 ;;
-    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --telegram-api-id) TG_ID="$2"; shift ;;
+    --telegram-api-hash) TG_HASH="$2"; shift ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -186,6 +189,19 @@ if [ "$MODE" = docker-postgres ]; then
   fi
 fi
 
+# ---------- Telegram ----------
+
+if [ "$MODE" != uninstall ]; then
+  [ -z "$TG_ID" ] && TG_ID="$(env_get "$ENV_FILE" TELEGRAM_API_ID)"
+  [ -z "$TG_HASH" ] && TG_HASH="$(env_get "$ENV_FILE" TELEGRAM_API_HASH)"
+  if [ -z "$TG_ID$TG_HASH" ] && [ "$YES" = 0 ] && confirm "Set up Telegram too? (needs your own API ID from my.telegram.org)" n; then
+    say "${D}On https://my.telegram.org, log in, open 'API development tools' and create an app (any name).${N}"
+    TG_ID="$(ask "api_id" "")"
+    read -r -s -p "api_hash (not shown): " TG_HASH </dev/tty || true
+    say ""
+  fi
+fi
+
 # ---------- checks ----------
 
 PROBLEMS=()
@@ -256,6 +272,14 @@ if [ "$MODE" = native ]; then
   fi
 fi
 
+if [ -n "$TG_ID$TG_HASH" ]; then
+  if [[ "$TG_ID" =~ ^[0-9]+$ ]] && [[ "$TG_HASH" =~ ^[0-9a-fA-F]{32}$ ]]; then
+    check ok "Telegram API ID and hash look right"
+  else
+    check fail "Telegram API ID and hash look right" "api_id is a number and api_hash 32 letters and digits, as my.telegram.org shows them"
+  fi
+fi
+
 if [ ${#PROBLEMS[@]} -gt 0 ]; then
   say ""; say "${R}Can't install yet. Fix these, then run the installer again:${N}"
   for p in "${PROBLEMS[@]}"; do say "${R}  - $p${N}"; done
@@ -288,6 +312,10 @@ else
   set_setting MEDIA_DIR "$DATA_DIR/media"
   set_setting HOST_MEDIA_DIR ""
   set_setting LISTEN "127.0.0.1:$PORT" # local only: without Docker nothing else guards the port
+fi
+if [ -n "$TG_ID" ] && [ "$TG_ID" != "$(env_get "$ENV_FILE" TELEGRAM_API_ID)" ]; then set_setting TELEGRAM_API_ID "$TG_ID"; fi
+if [ -n "$TG_HASH" ] && [ "$TG_HASH" != "$(env_get "$ENV_FILE" TELEGRAM_API_HASH)" ]; then
+  step "set TELEGRAM_API_HASH in $ENV_FILE" env_set "$ENV_FILE" TELEGRAM_API_HASH "$TG_HASH"
 fi
 if [ "$TOKEN" = 1 ] && [ -z "$API_TOKEN" ]; then
   API_TOKEN="$(head -c 24 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')"
@@ -379,10 +407,14 @@ say ""
 say "Manage it with:"
 say "  $CLI status            accounts and their state"
 say "  $CLI link <number>     link a WhatsApp number"
+[ -n "$TG_ID" ] && say "  $CLI link --telegram   link a Telegram account (QR code, or add a number for a login code)"
 say "  $CLI unlink <number>   remove one"
 say "  or the HTTP API: http://127.0.0.1:$PORT/api/accounts (see README)"
 say "Claude Code: claude mcp add --transport http wavelet http://127.0.0.1:$PORT/mcp -s user"
 
 if [ "$YES" = 0 ] && confirm "Link a WhatsApp number now?" y; then
   if [ "$DOCKER" = 1 ]; then (cd "$REPO" && docker compose exec wavelet wavelet link); else "$BIN" --config "$ENV_FILE" link; fi
+fi
+if [ "$YES" = 0 ] && [ -n "$TG_ID" ] && confirm "Link a Telegram account now?" y; then
+  if [ "$DOCKER" = 1 ]; then (cd "$REPO" && docker compose exec wavelet wavelet link --telegram); else "$BIN" --config "$ENV_FILE" link --telegram; fi
 fi

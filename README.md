@@ -57,8 +57,8 @@ Without questions:
 ./install.sh --mode docker-sqlite --yes
 ```
 
-Other options: `--data-dir`, `--port`, `--database-url`, `--token` (an API token) and `--dry-run` (shows what it
-would do). To uninstall:
+Other options: `--data-dir`, `--port`, `--database-url`, `--token` (an API token), `--telegram-api-id` and
+`--telegram-api-hash` (set up Telegram too), and `--dry-run` (shows what it would do). To uninstall:
 
 ```sh
 ./install.sh --mode uninstall
@@ -78,7 +78,8 @@ Without questions:
 powershell -ExecutionPolicy Bypass -File install.ps1 -Mode docker-sqlite -Yes
 ```
 
-Other options: `-DataDir`, `-Port`, `-DatabaseUrl`, `-Token` (an API token) and `-DryRun` (shows what it would do).
+Other options: `-DataDir`, `-Port`, `-DatabaseUrl`, `-Token` (an API token), `-TelegramApiId` and `-TelegramApiHash`
+(set up Telegram too), and `-DryRun` (shows what it would do).
 To uninstall:
 
 ```powershell
@@ -154,7 +155,7 @@ through the API (below).
 | `HOST_MEDIA_DIR` | The media folder as your computer sees it, so returned paths open on the host | container paths |
 | `API_TOKEN` | When set, every request needs `Authorization: Bearer <token>` (the CLI sends it itself) | none |
 | `ALLOWED_HOSTS` | Extra host names allowed in requests, comma-separated (for a reverse proxy) | none |
-| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | Your own Telegram API ID and hash (see [Telegram](#telegram-in-progress)). Both empty = Telegram is off | none |
+| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | Your own Telegram API ID and hash (see [Telegram](#telegram-beta)). Both empty = Telegram is off | none |
 | `TELEGRAM_CHANNELS` | Also keep posts from broadcast channels you follow (groups are always kept) | `false` |
 | `TELEGRAM_HISTORY` | Messages fetched from each chat after a Telegram account logs in (`0` = none) | `200` |
 | `LOG_LEVEL` | `DEBUG` (also logs message text), `INFO`, `WARN` | `INFO` |
@@ -288,7 +289,11 @@ own pairing, connection and history. They share one database, media folder and s
 - `SEND_ALLOW` applies to every account; `send_message` needs `account` when more than one is linked.
 - Databases from older versions are upgraded on start: their chats and messages go to the account that was linked.
 
-## Telegram (in progress)
+## Telegram (beta)
+
+Telegram support is complete but new: it hasn't had much real-world use yet, so please
+[report anything odd](https://github.com/peterisaaclabeb/wavelet/issues/new?template=bug_report.yml).
+
 
 Wavelet logs in to Telegram as you, the way Telegram Desktop does (not as a bot), and shows up in Telegram under
 *Settings › Devices*. It stores new messages, edits and deletes as they arrive, and after a restart it catches up
@@ -303,7 +308,8 @@ Chats are named like the Bot API's IDs, with a `tg:` prefix: `tg:123` (a person)
 
 1. Get your own API ID and hash at [my.telegram.org](https://my.telegram.org), under *API development tools*.
    Telegram doesn't allow apps to share them, so every install needs its own.
-2. Put them in `wavelet.env` as `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`, and restart.
+2. The installer asks for them ("Set up Telegram too?"). Or put them in `wavelet.env` as `TELEGRAM_API_ID` and
+   `TELEGRAM_API_HASH`, and restart.
 3. Run `wavelet link --telegram`, and scan the QR code in Telegram on your phone: *Settings › Devices › Link Desktop
    Device*. Or run `wavelet link --telegram +447700900123` to get a login code instead.
 

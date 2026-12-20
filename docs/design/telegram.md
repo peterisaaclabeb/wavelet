@@ -1,6 +1,6 @@
 # Design: Telegram accounts in Wavelet
 
-Status: agreed 2026-12-19. Steps 1–6 (see "Order of work") are built.
+Status: agreed 2026-12-19. All seven steps (see "Order of work") are built; it still needs testing by hand with real accounts.
 
 ## Goal
 
