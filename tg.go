@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"runtime"
@@ -89,6 +90,11 @@ type tgAccount struct {
 	connected atomic.Bool
 	removed   atomic.Bool
 	self      atomic.Int64 // the logged-in user's ID
+	gaps      atomic.Pointer[updates.Manager]
+
+	// Tests replace Telegram with these.
+	testRPC      tgRPC
+	testDownload func(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error
 }
 
 // tgLogin is a login in progress. phone "" = by QR code.
@@ -271,14 +277,6 @@ func (a *tgAccount) waitStopped() {
 	}
 }
 
-func (a *tgAccount) send(ctx context.Context, chat, text string) (*Message, error) {
-	return nil, errors.New("sending on Telegram isn't supported yet")
-}
-
-func (a *tgAccount) fetchMedia(ctx context.Context, m *Message, f *os.File) error {
-	return errors.New("downloading Telegram media isn't supported yet")
-}
-
 // ---------- connection ----------
 
 // wantClient says whether there is anything to connect for: a session that is logged in, or a login.
@@ -365,6 +363,7 @@ func (a *tgAccount) runClient(ctx context.Context) error {
 	store := tgStateStorage{a}
 	gaps := updates.New(updates.Config{Handler: a.tgUpdateHandler(), Storage: store, AccessHasher: store,
 		UserAccessHasher: store, MaxChannelDifferenceConcurrency: 4})
+	a.gaps.Store(gaps)
 	cl := telegram.NewClient(a.tgAPIID, a.tgAPIHash, telegram.Options{
 		SessionStorage: tgSessionStorage{a},
 		UpdateHandler: telegram.UpdateHandlerFunc(func(ctx context.Context, u tg.UpdatesClass) error {

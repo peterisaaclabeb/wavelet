@@ -211,6 +211,13 @@ func (a *tgAccount) saveTG(ctx context.Context, e tg.Entities, mc tg.MessageClas
 	_ = a.store.UpsertChat(ctx, m.Account, m.ChatJID, name, group, m.Timestamp)
 	a.lg().Infof("%s %s in %s", m.Timestamp.Local().Format("15:04:05"), m.Kind, m.ChatJID)
 	a.lg().Debugf("  %s from %s: %q", m.ID, m.Sender, short(m.Text))
+	if m.MediaType != "" && a.autoDownload[m.ChatJID] {
+		go func() {
+			if _, err := a.Download(context.Background(), m.Account, m.ChatJID, m.ID); err != nil {
+				a.lg().Warnf("Auto-download of %s failed: %v", m.ID, err)
+			}
+		}()
+	}
 	return nil
 }
 

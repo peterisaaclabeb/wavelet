@@ -208,6 +208,10 @@ var errNotAllowed = errors.New("sending to this chat is not allowed (SEND_ALLOW)
 
 // normalizeChat reads a recipient as people write it and returns its network and stored chat ID.
 func normalizeChat(to string) (network, chat string, err error) {
+	if t := strings.TrimSpace(to); len(t) >= 3 && strings.EqualFold(t[:3], "tg:") {
+		chat, err := tgNormalizeChat(t)
+		return netTelegram, chat, err
+	}
 	jid, err := parseRecipient(to)
 	if err != nil {
 		return "", "", err

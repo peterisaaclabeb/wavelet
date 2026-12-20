@@ -88,6 +88,7 @@ func (a *tgAccount) tgDialogs(ctx context.Context, api tgHistoryAPI) ([]tgDialog
 				dialogs, msgs, e = r.Dialogs, r.Messages, tg.EntitiesFrom(r.Users, r.Chats)
 				more = true
 			}
+			a.saveAccessHashes(ctx, e) // so Wavelet can send to these chats
 			dates := map[string]int{}
 			for _, m := range msgs {
 				if m, ok := m.(*tg.Message); ok {
@@ -157,6 +158,7 @@ func (a *tgAccount) tgChatHistory(ctx context.Context, api tgHistoryAPI, d tgDia
 		case *tg.MessagesChannelMessages:
 			msgs, e = r.Messages, tg.EntitiesFrom(r.Users, r.Chats)
 		}
+		a.saveAccessHashes(ctx, e)
 		for _, mc := range msgs {
 			if m, ok := a.tgMessage(e, mc); ok {
 				if err := a.store.SaveMessage(ctx, m); err != nil {

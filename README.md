@@ -149,8 +149,8 @@ through the API (below).
 | `DATABASE_URL` | Empty = SQLite at `/data/wavelet.db`; `sqlite:///data/x.db`; or `postgres://…` | SQLite |
 | `DEVICE_NAME` | The name shown under Linked devices (applies when linking) | `Wavelet` |
 | `PAIR_PHONE` | The number `POST /api/accounts` links when the request gives none (the CLI always asks) | none |
-| `SEND_ALLOW` | Chat JIDs it may send to (from any linked account), comma-separated | none (no sending) |
-| `AUTO_DOWNLOAD_CHATS` | Chat JIDs whose media is downloaded on arrival (in any account) | none |
+| `SEND_ALLOW` | Chats it may send to (from any linked account), comma-separated: WhatsApp JIDs and Telegram `tg:` IDs | none (no sending) |
+| `AUTO_DOWNLOAD_CHATS` | Chats whose media is downloaded on arrival (in any account), same format | none |
 | `HOST_MEDIA_DIR` | The media folder as your computer sees it, so returned paths open on the host | container paths |
 | `API_TOKEN` | When set, every request needs `Authorization: Bearer <token>` (the CLI sends it itself) | none |
 | `ALLOWED_HOSTS` | Extra host names allowed in requests, comma-separated (for a reverse proxy) | none |
@@ -247,7 +247,7 @@ All JSON. Times are ISO 8601 (`2026-12-17T20:25:00+02:00`).
 | `GET /api/chats` | `account`, `network` (`whatsapp` or `telegram`), `q`, `limit` | chats |
 | `GET /api/messages` | `account`, `network`, `chat`, `after`, `before`, `q`, `limit` (max 1000), `order=newest` | messages, oldest first |
 | `POST /api/download` | `{"chat": "...", "id": "...", "account": "..."}` | `{"success": true, "path": "..."}` |
-| `POST /api/send` | `{"to": "...", "text": "...", "account": "..."}` | `{"success": true, "id": "...", "account": "..."}` |
+| `POST /api/send` | `{"to": "...", "text": "...", "account": "..."}` (`to`: a WhatsApp number or JID, or a Telegram `tg:` chat) | `{"success": true, "id": "...", "account": "..."}` |
 
 `account` is optional everywhere: reads cover every account, and sending uses the only linked account (with several,
 say which).
@@ -294,7 +294,9 @@ Wavelet logs in to Telegram as you, the way Telegram Desktop does (not as a bot)
 *Settings › Devices*. It stores new messages, edits and deletes as they arrive, and after a restart it catches up
 on what it missed. Telegram doesn't send your history when you log in, so after the first login Wavelet fetches the
 latest `TELEGRAM_HISTORY` messages of each chat, slowly, in the background (`status` shows how far it has got).
-Media and sending come next (see [the design](docs/design/telegram.md)).
+Media (photos, documents, voice, video) downloads on request or, for chats in `AUTO_DOWNLOAD_CHATS`, on arrival.
+Sending works as for WhatsApp, to the `tg:` chats you list in `SEND_ALLOW`, once Wavelet has seen the chat (a message
+arrived in it, or it was in the history it fetched). See [the design](docs/design/telegram.md) for how it works.
 
 Chats are named like the Bot API's IDs, with a `tg:` prefix: `tg:123` (a person), `tg:-456` (a basic group),
 `tg:-100789` (a supergroup or channel). Posts in broadcast channels are left out unless `TELEGRAM_CHANNELS=true`.
