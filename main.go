@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -64,18 +63,29 @@ func main() {
 	for _, w := range warnings {
 		log.Warnf("%s", w)
 	}
+	if err := serve(ctx, cfg, log); err != nil {
+		log.Errorf("%v", err)
+		stop()
+		os.Exit(1)
+	}
+}
+
+// serve runs Wavelet until ctx ends (or the HTTP server fails), then stops everything in order: the HTTP server,
+// the accounts, the background work, and last the database.
+func serve(ctx context.Context, cfg config.Config, log waLog.Logger) error {
+	ctx, cancel := context.WithCancel(ctx) // ends the accounts and background work, also when the HTTP server fails
+	defer cancel()
 
 	sqlDB, dialect, err := store.OpenDatabase(cfg.DatabaseURL)
 	if err != nil {
-		log.Errorf("database: %v", err)
-		os.Exit(1)
+		return fmt.Errorf("database: %w", err)
 	}
+	defer sqlDB.Close() // after everything below has stopped
 	st := store.New(sqlDB, dialect)
 	dbName := map[string]string{"postgres": "PostgreSQL", "sqlite3": "SQLite"}[dialect]
 	container := sqlstore.NewWithDB(sqlDB, dialect, waLog.Stdout("store", "WARN", false))
 	if err := container.Upgrade(ctx); err != nil {
-		log.Errorf("whatsmeow store: %v", err)
-		os.Exit(1)
+		return fmt.Errorf("whatsmeow store: %w", err)
 	}
 	// Downloads, and a SQLite database, need storage that reads back what was written (see media.Check).
 	if err := media.Check(cfg.MediaDir); err != nil {
@@ -89,16 +99,14 @@ func main() {
 	log.Infof("Database: %s", dbName)
 	devices, err := container.GetAllDevices(ctx)
 	if err != nil {
-		log.Errorf("whatsmeow devices: %v", err)
-		os.Exit(1)
+		return fmt.Errorf("whatsmeow devices: %w", err)
 	}
 	legacy := "" // older versions had one account: their chats belong to it
 	if len(devices) == 1 {
 		legacy = devices[0].ID.User
 	}
 	if err := st.Init(ctx, legacy); err != nil {
-		log.Errorf("database schema: %v", err)
-		os.Exit(1)
+		return fmt.Errorf("database schema: %w", err)
 	}
 	if legacy != "" {
 		if err := st.AdoptOrphans(ctx, legacy); err != nil {
@@ -121,8 +129,7 @@ func main() {
 	conn.startWorkers(ctx)
 	tgNames, err := st.TGAccounts(ctx)
 	if err != nil {
-		log.Errorf("Telegram accounts: %v", err)
-		os.Exit(1)
+		return fmt.Errorf("telegram accounts: %w", err)
 	}
 	tgLinked := 0
 	for _, name := range tgNames {
@@ -134,7 +141,7 @@ func main() {
 		default:
 			a := conn.addTelegram(name)
 			a.saved = true
-			go a.run()
+			conn.background(a.run)
 			tgLinked++
 		}
 	}
@@ -158,23 +165,26 @@ func main() {
 	}
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: protect(routes(conn), cfg.AllowedHosts, cfg.APIToken), ReadHeaderTimeout: 10 * time.Second}
+	served := make(chan error, 1)
 	go func() {
 		log.Infof("Listening on %s (HTTP API /api, MCP /mcp)", srv.Addr)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Errorf("http: %v", err)
-			stop()
-		}
+		served <- srv.ListenAndServe()
 	}()
 
-	<-ctx.Done()
-	log.Infof("Shutting down")
-	shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = srv.Shutdown(shut)
-	for _, a := range conn.Accounts() {
-		a.stop()
+	var failed error
+	select {
+	case <-ctx.Done():
+	case err := <-served:
+		failed = fmt.Errorf("http: %w", err)
 	}
-	conn.waitWorkers()
+	log.Infof("Shutting down")
+	shut, done := context.WithTimeout(context.Background(), 5*time.Second)
+	defer done()
+	_ = srv.Shutdown(shut)
+	cancel()
+	conn.stop()
+	log.Infof("Stopped")
+	return failed
 }
 
 // ---------- HTTP API ----------

@@ -318,3 +318,17 @@ func (c *Connector) background(loop func()) {
 	}
 	go loop()
 }
+
+// stop disconnects every account and waits for their loops and the background work to finish.
+func (c *Connector) stop() {
+	accounts := c.Accounts()
+	for _, a := range accounts {
+		a.stop()
+	}
+	for _, a := range accounts {
+		if t, ok := a.(*tgAccount); ok {
+			t.waitStopped()
+		}
+	}
+	c.waitWorkers()
+}
