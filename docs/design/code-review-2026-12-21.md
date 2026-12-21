@@ -121,3 +121,28 @@ Each step is one commit with all checks passing. **[fix]** marks a deliberate be
 
 Then: complete the HTTP API (media bytes, single chat and message, chat export, history on request, runtime
 settings, full reference).
+
+## Status at the end of 2026-12-21
+
+Done, each in its own commit with every check passing on SQLite and PostgreSQL:
+
+- Steps 1–9: the download fix, characterization tests of every route and tool, F1 (Telegram accounts' media and
+  transcripts apart), F2 (ambiguous IDs are an error), the CLI fixes, singleflight.
+- `internal/config`, `internal/core`, `internal/store` (+ `storetest`), `internal/media` (with the startup storage
+  check), `internal/transcribe`, `internal/queue` (bounded auto-downloads and transcriptions), `internal/cli`.
+- Store: dialect differences spelled out (no more string rewriting), upgrade checks and `GetState` report errors.
+- One place stores what both networks receive and send; no test switches in production code.
+- [fix] Telegram chat IDs read as numbers (a group whose ID starts with 100 was taken for a channel).
+- WhatsApp rate limits told by error code; [fix] one error → status mapping in the API; ordered shutdown.
+- The API completeness work, with [docs/api.md](../api.md); a coverage floor in CI.
+
+Left, in order of value:
+
+1. Accounts embed `*Connector`. Give them a narrow interface (store, received, sent, background) instead; that is
+   what lets `internal/whatsapp` and `internal/telegram` (steps 15–16) and `internal/api` (17) move out of package
+   main. The connector is already the only place that stores, so this is mostly mechanical now.
+2. A pairing state machine with a fake clock (WhatsApp linking is the least tested code: about 40%).
+3. Versioned migrations (`schema_migrations`). The upgrade checks now run from one ordered list and report errors,
+   which removes the danger; a version table would make them cheaper to read.
+4. Transactions around history sync batches; a transcription backfill for voice notes stored before
+   `TRANSCRIBE_URL` was set.
