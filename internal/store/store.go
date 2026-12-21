@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -197,11 +198,14 @@ CREATE TABLE IF NOT EXISTS tg_peers (
 );
 `
 
-// GetState and SetState keep small settings that must survive restarts.
-func (s *Store) GetState(ctx context.Context, key string) string {
+// GetState and SetState keep small settings that must survive restarts. A key never set is "".
+func (s *Store) GetState(ctx context.Context, key string) (string, error) {
 	var v string
-	_ = s.db.QueryRowContext(ctx, s.q(`SELECT value FROM wa_state WHERE key = $1`), key).Scan(&v)
-	return v
+	err := s.db.QueryRowContext(ctx, s.q(`SELECT value FROM wa_state WHERE key = $1`), key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
 }
 
 func (s *Store) SetState(ctx context.Context, key, value string) error {
@@ -213,16 +217,22 @@ func (s *Store) SetState(ctx context.Context, key, value string) error {
 // Init creates the tables, or brings an older database up to date. Databases from before several accounts were
 // supported have no account column: their chats and messages are given to legacyAccount (the account that was
 // linked then; empty when none was, and AdoptOrphans gives them to the next one that links).
+//
+// Each upgrade checks the tables themselves (rather than a version number older databases don't have), so it runs
+// once, in order, and does nothing on a new database. Add new ones at the end.
 func (s *Store) Init(ctx context.Context, legacyAccount string) error {
-	if err := s.migrateAccounts(ctx, legacyAccount); err != nil {
-		return fmt.Errorf("adding accounts to the tables: %w", err)
-	}
-	if err := s.migrateNetwork(ctx); err != nil {
-		return fmt.Errorf("adding networks to the tables: %w", err)
-	}
-	if s.hasColumn(ctx, "wa_messages", "account") && !s.hasColumn(ctx, "wa_messages", "transcript") {
-		if _, err := s.db.ExecContext(ctx, `ALTER TABLE wa_messages ADD COLUMN transcript text NOT NULL DEFAULT ''`); err != nil {
-			return fmt.Errorf("adding transcripts to the messages table: %w", err)
+	for _, m := range []struct {
+		what string
+		run  func() error
+	}{
+		{"adding accounts to the tables", func() error { return s.migrateAccounts(ctx, legacyAccount) }},
+		{"adding networks to the tables", func() error { return s.migrateNetwork(ctx) }},
+		{"adding transcripts to the messages table", func() error {
+			return s.addColumnIfMissing(ctx, "wa_messages", "transcript", `text NOT NULL DEFAULT ''`)
+		}},
+	} {
+		if err := m.run(); err != nil {
+			return fmt.Errorf("%s: %w", m.what, err)
 		}
 	}
 	schema := schemaPostgres
@@ -243,9 +253,12 @@ func (s *Store) Init(ctx context.Context, legacyAccount string) error {
 // migrateAccounts adds the account column to tables made by older versions and makes it part of their keys
 // (the same group can then be stored once per account). It does nothing on new or already updated databases.
 func (s *Store) migrateAccounts(ctx context.Context, legacyAccount string) error {
-	has := func(table, column string) bool { return s.hasColumn(ctx, table, column) }
-	if !has("wa_messages", "chat_jid") || has("wa_messages", "account") {
-		return nil // a new database, or already done
+	old, err := s.hasColumn(ctx, "wa_messages", "chat_jid")
+	if err != nil || !old {
+		return err // a new database
+	}
+	if done, err := s.hasColumn(ctx, "wa_messages", "account"); err != nil || done {
+		return err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -289,23 +302,35 @@ func (s *Store) migrateAccounts(ctx context.Context, legacyAccount string) error
 	return tx.Commit()
 }
 
-func (s *Store) hasColumn(ctx context.Context, table, column string) bool {
+// hasColumn tells whether table has column (false when the table doesn't exist yet).
+func (s *Store) hasColumn(ctx context.Context, table, column string) (bool, error) {
 	var n int
 	q := `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`
 	if s.sqlite {
 		q = `SELECT COUNT(*) FROM pragma_table_info($1) WHERE name = $2`
 	}
-	_ = s.db.QueryRowContext(ctx, s.q(q), table, column).Scan(&n)
-	return n > 0
+	err := s.db.QueryRowContext(ctx, s.q(q), table, column).Scan(&n)
+	return n > 0, err
+}
+
+// addColumnIfMissing adds a column to a table made by an older version (one that has the account column). On a new
+// database the table is created with it.
+func (s *Store) addColumnIfMissing(ctx context.Context, table, column, def string) error {
+	older, err := s.hasColumn(ctx, table, "account")
+	if err != nil || !older {
+		return err
+	}
+	if has, err := s.hasColumn(ctx, table, column); err != nil || has {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `ALTER TABLE `+table+` ADD COLUMN `+column+` `+def)
+	return err
 }
 
 // migrateNetwork adds the network column (everything stored before Telegram is WhatsApp).
 func (s *Store) migrateNetwork(ctx context.Context) error {
 	for _, table := range []string{"wa_chats", "wa_messages"} {
-		if !s.hasColumn(ctx, table, "account") || s.hasColumn(ctx, table, "network") {
-			continue // a new database, or already done
-		}
-		if _, err := s.db.ExecContext(ctx, `ALTER TABLE `+table+` ADD COLUMN network text NOT NULL DEFAULT 'whatsapp'`); err != nil {
+		if err := s.addColumnIfMissing(ctx, table, "network", `text NOT NULL DEFAULT 'whatsapp'`); err != nil {
 			return fmt.Errorf("%s: %w", table, err)
 		}
 	}
@@ -326,14 +351,39 @@ func (s *Store) AdoptOrphans(ctx context.Context, account string) error {
 
 var placeholder = regexp.MustCompile(`\$(\d+)`)
 
-// q adapts a PostgreSQL query for SQLite: $1 → ?1, ILIKE → LIKE, GREATEST → MAX, no casts.
+// q adapts a query's placeholders for SQLite ($1 → ?1). What else differs is spelled out where it is used, with
+// contains, greatest and timeParam.
 func (s *Store) q(query string) string {
 	if !s.sqlite {
 		return query
 	}
-	query = placeholder.ReplaceAllString(query, "?$1")
-	r := strings.NewReplacer("ILIKE", "LIKE", "GREATEST(", "MAX(", "::timestamptz", "")
-	return r.Replace(query)
+	return placeholder.ReplaceAllString(query, "?$1")
+}
+
+// contains is "column contains param", ignoring case. SQLite ignores the case of ASCII letters only, so there a
+// search in Arabic, Greek or Cyrillic must match the case exactly (Arabic has none).
+func (s *Store) contains(column, param string) string {
+	op := "ILIKE"
+	if s.sqlite {
+		op = "LIKE"
+	}
+	return column + " " + op + " '%' || " + param + " || '%'"
+}
+
+// greatest is SQL's GREATEST (MAX with several arguments in SQLite).
+func (s *Store) greatest(a, b string) string {
+	if s.sqlite {
+		return "MAX(" + a + ", " + b + ")"
+	}
+	return "GREATEST(" + a + ", " + b + ")"
+}
+
+// timeParam is a time parameter that may be NULL (PostgreSQL needs its type spelled out then).
+func (s *Store) timeParam(param string) string {
+	if s.sqlite {
+		return param
+	}
+	return param + "::timestamptz"
 }
 
 // t converts a time for the database (SQLite keeps Unix milliseconds).
@@ -383,8 +433,8 @@ func (s *Store) UpsertChat(ctx context.Context, account, jid, name string, isGro
 		ON CONFLICT (account, jid) DO UPDATE SET
 			name = CASE WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE wa_chats.name END,
 			is_group = EXCLUDED.is_group,
-			last_message_at = GREATEST(COALESCE(wa_chats.last_message_at, EXCLUDED.last_message_at),
-			                           COALESCE(EXCLUDED.last_message_at, wa_chats.last_message_at))`),
+			last_message_at = `+s.greatest("COALESCE(wa_chats.last_message_at, EXCLUDED.last_message_at)",
+		"COALESCE(EXCLUDED.last_message_at, wa_chats.last_message_at)")),
 		account, jid, name, isGroup, atArg, core.NetworkOf(account))
 	return err
 }
@@ -495,9 +545,9 @@ func (s *Store) ListMessages(ctx context.Context, q core.MessageQuery) ([]core.M
 	}
 	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+selectCols+` FROM wa_messages
 		WHERE ($1 = '' OR chat_jid = $1) AND ($6 = '' OR account = $6) AND ($7 = '' OR network = $7)
-		  AND ($2::timestamptz IS NULL OR ts > $2)
-		  AND ($3::timestamptz IS NULL OR ts < $3)
-		  AND ($4 = '' OR text ILIKE '%' || $4 || '%' OR transcript ILIKE '%' || $4 || '%')
+		  AND (`+s.timeParam("$2")+` IS NULL OR ts > $2)
+		  AND (`+s.timeParam("$3")+` IS NULL OR ts < $3)
+		  AND ($4 = '' OR `+s.contains("text", "$4")+` OR `+s.contains("transcript", "$4")+`)
 		ORDER BY ts `+order+`, id, account LIMIT $5`), q.Chat, s.tp(q.After), s.tp(q.Before), q.Search, q.Limit, q.Account, q.Network)
 	if err != nil {
 		return nil, err
@@ -512,7 +562,7 @@ func (s *Store) ListChats(ctx context.Context, q core.ChatQuery) ([]core.Chat, e
 	}
 	q.Limit = min(q.Limit, 500)
 	rows, err := s.db.QueryContext(ctx, s.q(`SELECT account, network, jid, name, is_group, last_message_at FROM wa_chats
-		WHERE ($1 = '' OR name ILIKE '%' || $1 || '%' OR jid ILIKE '%' || $1 || '%') AND ($3 = '' OR account = $3)
+		WHERE ($1 = '' OR `+s.contains("name", "$1")+` OR `+s.contains("jid", "$1")+`) AND ($3 = '' OR account = $3)
 		  AND ($4 = '' OR network = $4)
 		  -- Telegram lists chats whose only entries are service messages ("joined Telegram", calls): leave those out.
 		  AND (network <> 'telegram' OR EXISTS (SELECT 1 FROM wa_messages m

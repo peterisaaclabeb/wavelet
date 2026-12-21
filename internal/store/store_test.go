@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -372,5 +373,58 @@ func testTelegramStore(t *testing.T, s *Store) {
 func TestDatabaseURL(t *testing.T) {
 	if _, _, err := OpenDatabase("host=localhost user=wa dbname=x"); err == nil {
 		t.Error("keyword connection string accepted as a SQLite path")
+	}
+}
+
+func TestSearchAndInitOnBothDatabases(t *testing.T) {
+	for name, url := range map[string]func(testing.TB) string{"sqlite": storetest.SQLiteURL, "postgres": storetest.PostgresURL} {
+		t.Run(name, func(t *testing.T) {
+			db, dialect, err := OpenDatabase(url(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			s, ctx := New(db, dialect), context.Background()
+			for i := 0; i < 2; i++ { // a second Init changes nothing
+				if err := s.Init(ctx, ""); err != nil {
+					t.Fatalf("Init %d: %v", i+1, err)
+				}
+			}
+			t0 := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+			for i, text := range []string{"الشحنة وصلت امبارح", "Delivery on TUESDAY", "no match here"} {
+				m := &core.Message{Account: "1", Network: core.WhatsApp, ChatJID: "c@s.whatsapp.net", ID: fmt.Sprint(i),
+					Timestamp: t0.Add(time.Duration(i) * time.Minute), Kind: "text", Text: text}
+				if err := s.SaveMessage(ctx, m); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.SetTranscript(ctx, "1", "c@s.whatsapp.net", "2", "voice: الفاتورة"); err != nil {
+				t.Fatal(err)
+			}
+			for q, want := range map[string]string{"الشحنة": "0", "tuesday": "1", "الفاتورة": "2"} {
+				ms, err := s.ListMessages(ctx, core.MessageQuery{Search: q})
+				if err != nil || len(ms) != 1 || ms[0].ID != want {
+					t.Errorf("search %q: %d messages %v, want message %s", q, len(ms), err, want)
+				}
+			}
+			if v, err := s.GetState(ctx, "never set"); v != "" || err != nil {
+				t.Errorf("GetState of a missing key: %q, %v", v, err)
+			}
+		})
+	}
+}
+
+// A database error while checking what to upgrade must stop Init, not look like a new database.
+func TestInitReportsDatabaseErrors(t *testing.T) {
+	db, dialect, err := OpenDatabase(storetest.SQLiteURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if err := New(db, dialect).Init(context.Background(), ""); err == nil {
+		t.Fatal("Init on a closed database succeeded")
+	}
+	if _, err := New(db, dialect).GetState(context.Background(), "k"); err == nil {
+		t.Fatal("GetState on a closed database returned no error")
 	}
 }

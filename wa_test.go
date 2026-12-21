@@ -382,7 +382,7 @@ func TestCanonicalChat(t *testing.T) {
 func TestStateSurvives(t *testing.T) {
 	c := newTestConnector(t)
 	ctx := context.Background()
-	if c.store.GetState(ctx, "pair_wait") != "" {
+	if state(t, c, "pair_wait") != "" {
 		t.Fatal("state not empty")
 	}
 	for _, v := range []string{"a", "b"} {
@@ -390,7 +390,7 @@ func TestStateSurvives(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := c.store.GetState(ctx, "pair_wait"); got != "b" {
+	if got := state(t, c, "pair_wait"); got != "b" {
 		t.Fatalf("state = %q", got)
 	}
 }
@@ -484,4 +484,14 @@ func TestAccountName(t *testing.T) {
 			t.Errorf("accountName(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+// state reads a wa_state key, failing the test on a database error.
+func state(t *testing.T, c *Connector, key string) string {
+	t.Helper()
+	v, err := c.store.GetState(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }

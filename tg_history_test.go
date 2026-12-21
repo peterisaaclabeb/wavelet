@@ -109,7 +109,7 @@ func TestTelegramHistory(t *testing.T) {
 	if err := c.store.DeleteTGAccount(ctx, a.Name()); err != nil {
 		t.Fatal(err)
 	}
-	if c.store.GetState(ctx, tgHistoryKey(a.Name())) != "" {
+	if state(t, c, tgHistoryKey(a.Name())) != "" {
 		t.Fatal("history flag kept after unlinking")
 	}
 
@@ -125,7 +125,7 @@ func TestTelegramHistory(t *testing.T) {
 	c.tgHistory, c.tgChannels = 5, true
 	h := &fakeHistory{flooded: true}
 	a.fetchHistory(ctx, h)
-	if len(h.requests) != 3 || c.store.GetState(ctx, tgHistoryKey(a.Name())) != "done" {
+	if len(h.requests) != 3 || state(t, c, tgHistoryKey(a.Name())) != "done" {
 		t.Fatalf("with channels: %d requests", len(h.requests))
 	}
 }
@@ -195,7 +195,7 @@ func TestTelegramHistoryResume(t *testing.T) {
 	if _, ok := f.requests[0].Peer.(*tg.InputPeerChat); !ok {
 		t.Fatalf("fetched %T again", f.requests[0].Peer)
 	}
-	if got := c.store.GetState(ctx, tgHistoryKey(a.Name())); got != "done" {
+	if got := state(t, c, tgHistoryKey(a.Name())); got != "done" {
 		t.Fatalf("state %q", got)
 	}
 }

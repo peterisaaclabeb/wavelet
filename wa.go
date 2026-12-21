@@ -551,7 +551,8 @@ func (a *waAccount) loadPairWait() {
 	if phone == "" {
 		return
 	}
-	if t, err := time.Parse(time.RFC3339, a.store.GetState(context.Background(), "pair_wait:"+phone)); err == nil {
+	saved, _ := a.store.GetState(context.Background(), "pair_wait:"+phone) // none: no wait
+	if t, err := time.Parse(time.RFC3339, saved); err == nil {
 		a.mu.Lock()
 		if t.After(a.pairWait) {
 			a.pairWait = t
@@ -606,7 +607,8 @@ func (a *waAccount) requestPairCode(phone string) {
 			// Each refusal doubles the wait (20 min, 40, 80… up to 6 hours). Remembered across restarts:
 			// asking again right after a restart would extend the limit.
 			wait := pairBackoff
-			if d, err := time.ParseDuration(a.store.GetState(ctx, "pair_backoff:"+phone)); err == nil {
+			last, _ := a.store.GetState(ctx, "pair_backoff:"+phone) // none: the first wait
+			if d, err := time.ParseDuration(last); err == nil {
 				wait = min(2*d, 6*time.Hour)
 			}
 			a.mu.Lock()

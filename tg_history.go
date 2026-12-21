@@ -205,7 +205,11 @@ func (a *tgAccount) fetchHistory(ctx context.Context, api tgHistoryAPI) {
 	}
 
 	// The state is "done", or the chats already fetched ("partial:tg:1,tg:-2,…") when Wavelet stopped halfway.
-	state := a.store.GetState(ctx, tgHistoryKey(name))
+	state, err := a.store.GetState(ctx, tgHistoryKey(name))
+	if err != nil {
+		log.Warnf("Not fetching older messages: reading how far it got: %v", err)
+		return
+	}
 	if state == "done" {
 		return
 	}
