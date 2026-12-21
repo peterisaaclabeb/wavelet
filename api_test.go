@@ -73,7 +73,7 @@ func newAPIFixture(t *testing.T, c *Connector) *apiFixture {
 			t.Fatal(err)
 		}
 	}
-	f.srv = httptest.NewServer(protect(routes(c)))
+	f.srv = httptest.NewServer(protect(routes(c), nil, ""))
 	t.Cleanup(f.srv.Close)
 	return f
 }

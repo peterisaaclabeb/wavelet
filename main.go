@@ -13,12 +13,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+	"wavelet/internal/config"
 
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/store"
@@ -27,62 +27,16 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-var dbName string
-
 // version is set at build time (-ldflags "-X main.version=1.2.0").
 var version = "dev"
 
-func env(k, def string) string {
-	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-		return v
+// setOf makes a lookup set of a list setting.
+func setOf(list []string) map[string]bool {
+	m := map[string]bool{}
+	for _, s := range list {
+		m[s] = true
 	}
-	return def
-}
-
-// loadConfig reads settings from a file of KEY=value lines (like wavelet.env) for installs without Docker:
-// the file named by --config, else WAVELET_CONFIG, else ~/.wavelet/wavelet.env when it exists. Variables already
-// set in the environment win. It returns the arguments without --config.
-func loadConfig(args []string) ([]string, error) {
-	path, explicit := os.Getenv("WAVELET_CONFIG"), os.Getenv("WAVELET_CONFIG") != ""
-	var rest []string
-	for i := 0; i < len(args); i++ {
-		switch {
-		case args[i] == "--config" && i+1 < len(args):
-			path, explicit = args[i+1], true
-			i++
-		case strings.HasPrefix(args[i], "--config="):
-			path, explicit = strings.TrimPrefix(args[i], "--config="), true
-		default:
-			rest = append(rest, args[i])
-		}
-	}
-	if path == "" {
-		if home, err := os.UserHomeDir(); err == nil {
-			path = filepath.Join(home, ".wavelet", "wavelet.env")
-		}
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		if explicit {
-			return nil, fmt.Errorf("reading settings: %w", err)
-		}
-		return rest, nil // no file: settings come from the environment (Docker)
-	}
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))
-		k, v, ok := strings.Cut(line, "=")
-		if !ok || strings.HasPrefix(line, "#") {
-			continue
-		}
-		k, v = strings.TrimSpace(strings.TrimPrefix(k, "export ")), strings.TrimSpace(v)
-		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
-			v = v[1 : len(v)-1]
-		}
-		if _, set := os.LookupEnv(k); !set {
-			os.Setenv(k, v)
-		}
-	}
-	return rest, nil
+	return m
 }
 
 func set(list string) map[string]bool {
@@ -96,25 +50,29 @@ func set(list string) map[string]bool {
 }
 
 func main() {
-	args, err := loadConfig(os.Args[1:])
+	home, _ := os.UserHomeDir()
+	cfg, args, warnings, err := config.Load(os.Args[1:], os.LookupEnv, home)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
-	if runCLI(args) {
+	if runCLI(cfg, args) {
 		return
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log := waLog.Stdout("wavelet", env("LOG_LEVEL", "INFO"), false)
+	log := waLog.Stdout("wavelet", cfg.LogLevel, false)
+	for _, w := range warnings {
+		log.Warnf("%s", w)
+	}
 
-	sqlDB, dialect, err := OpenDatabase(os.Getenv("DATABASE_URL"))
+	sqlDB, dialect, err := OpenDatabase(cfg.DatabaseURL)
 	if err != nil {
 		log.Errorf("database: %v", err)
 		os.Exit(1)
 	}
 	st := &Store{db: sqlDB, sqlite: dialect == "sqlite3"}
-	dbName = map[string]string{"postgres": "PostgreSQL", "sqlite3": "SQLite"}[dialect]
+	dbName := map[string]string{"postgres": "PostgreSQL", "sqlite3": "SQLite"}[dialect]
 	container := sqlstore.NewWithDB(sqlDB, dialect, waLog.Stdout("store", "WARN", false))
 	if err := container.Upgrade(ctx); err != nil {
 		log.Errorf("whatsmeow store: %v", err)
@@ -140,38 +98,17 @@ func main() {
 		}
 	}
 	// The name WhatsApp shows under Linked devices (set when the device links).
-	store.DeviceProps.Os = proto.String(env("DEVICE_NAME", "Wavelet"))
+	store.DeviceProps.Os = proto.String(cfg.DeviceName)
 	store.DeviceProps.PlatformType = waCompanionReg.DeviceProps_DESKTOP.Enum()
 
 	conn := &Connector{
 		base: ctx, container: container, clientLog: waLog.Stdout("client", "WARN", false), store: st, log: log,
-		mediaDir:     env("MEDIA_DIR", "/data/media"),
-		hostMediaDir: os.Getenv("HOST_MEDIA_DIR"),
-		sendAllow:    set(os.Getenv("SEND_ALLOW")),
-		autoDownload: set(os.Getenv("AUTO_DOWNLOAD_CHATS")),
-		defaultPhone: accountName(os.Getenv("PAIR_PHONE")),
-	}
-	if conn.tgAPIID, conn.tgAPIHash, err = telegramConfig(os.Getenv("TELEGRAM_API_ID"), os.Getenv("TELEGRAM_API_HASH")); err != nil {
-		log.Errorf("Telegram stays off: %v", err)
-	}
-	conn.tgChannels, _ = strconv.ParseBool(os.Getenv("TELEGRAM_CHANNELS"))
-	conn.tgHistory = 200
-	if v := strings.TrimSpace(os.Getenv("TELEGRAM_HISTORY")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
-			conn.tgHistory = n
-		} else {
-			log.Warnf("TELEGRAM_HISTORY must be a number of messages: using 200")
-		}
-	}
-	conn.transcriber = newTranscriber(os.Getenv("TRANSCRIBE_URL"), os.Getenv("TRANSCRIBE_MODEL"),
-		os.Getenv("TRANSCRIBE_API_KEY"), os.Getenv("TRANSCRIBE_LANGUAGE"))
-	conn.transcribeAuto = true
-	if v := strings.TrimSpace(os.Getenv("TRANSCRIBE_AUTO")); v != "" {
-		if b, err := strconv.ParseBool(v); err == nil {
-			conn.transcribeAuto = b
-		} else {
-			log.Warnf("TRANSCRIBE_AUTO must be true or false: using true")
-		}
+		dbName: dbName, deviceName: cfg.DeviceName, tokenRequired: cfg.APIToken != "",
+		mediaDir: cfg.MediaDir, hostMediaDir: cfg.HostMediaDir,
+		sendAllow: setOf(cfg.SendAllow), autoDownload: setOf(cfg.AutoDownload), defaultPhone: accountName(cfg.PairPhone),
+		tgAPIID: cfg.Telegram.APIID, tgAPIHash: cfg.Telegram.APIHash, tgChannels: cfg.Telegram.Channels, tgHistory: cfg.Telegram.History,
+		transcriber:    newTranscriber(cfg.Transcribe.URL, cfg.Transcribe.Model, cfg.Transcribe.APIKey, cfg.Transcribe.Language),
+		transcribeAuto: cfg.Transcribe.Auto,
 	}
 	if conn.transcriber != nil {
 		conn.transcribeQueue = make(chan transcribeJob, 500)
@@ -215,7 +152,7 @@ func main() {
 		log.Infof("Transcribing %s (%s)", when, conn.transcriber.url)
 	}
 
-	srv := &http.Server{Addr: env("LISTEN", ":8780"), Handler: protect(routes(conn)), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: cfg.Listen, Handler: protect(routes(conn), cfg.AllowedHosts, cfg.APIToken), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		log.Infof("Listening on %s (HTTP API /api, MCP /mcp)", srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -238,10 +175,9 @@ func main() {
 
 // protect guards the API against web pages in the user's browser (cross-site requests and DNS rebinding):
 // browsers' cross-origin requests are refused, the Host must be local (or in ALLOWED_HOSTS), POSTs must be JSON,
-// and API_TOKEN, when set, is required as "Authorization: Bearer <token>".
-func protect(h http.Handler) http.Handler {
-	hosts := set("localhost,127.0.0.1,::1," + os.Getenv("ALLOWED_HOSTS"))
-	token := os.Getenv("API_TOKEN")
+// and token (API_TOKEN), when set, is required as "Authorization: Bearer <token>".
+func protect(h http.Handler, allowedHosts []string, token string) http.Handler {
+	hosts := setOf(append([]string{"localhost", "127.0.0.1", "::1"}, allowedHosts...))
 	cop := http.NewCrossOriginProtection()
 	return cop.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
@@ -511,7 +447,7 @@ type Status struct {
 }
 
 func (c *Connector) Status() Status {
-	s := Status{Accounts: []AccountStatus{}, Database: dbName, SendAllow: len(c.sendAllow), AutoChats: len(c.autoDownload),
+	s := Status{Accounts: []AccountStatus{}, Database: c.dbName, SendAllow: len(c.sendAllow), AutoChats: len(c.autoDownload),
 		Version: version, ServerTime: time.Now().Format(time.RFC3339)}
 	allUp := true
 	for _, a := range c.Accounts() {
@@ -551,8 +487,8 @@ func (c *Connector) Settings() Settings {
 	if media == "" {
 		media = c.mediaDir
 	}
-	return Settings{Database: dbName, DeviceName: env("DEVICE_NAME", "Wavelet"), SendAllow: keys(c.sendAllow),
-		AutoDownloadChats: keys(c.autoDownload), MediaDir: media, TokenRequired: os.Getenv("API_TOKEN") != "", Telegram: c.tgAPIID != 0,
+	return Settings{Database: c.dbName, DeviceName: c.deviceName, SendAllow: keys(c.sendAllow),
+		AutoDownloadChats: keys(c.autoDownload), MediaDir: media, TokenRequired: c.tokenRequired, Telegram: c.tgAPIID != 0,
 		Transcribe: c.transcribeMode()}
 }
 

@@ -48,15 +48,18 @@ type Account interface {
 
 // Connector runs every account and holds what they share: the database, settings and media folder.
 type Connector struct {
-	base         context.Context // ends when the server stops
-	store        *Store
-	log          waLog.Logger
-	mediaDir     string             // inside the container
-	hostMediaDir string             // the same folder as the host sees it (returned to callers)
-	sendAllow    map[string]bool    // chats we may send to (from any account); empty = nobody
-	autoDownload map[string]bool    // chats whose media is downloaded as it arrives (in any account)
-	offline      bool               // tests: never connect to a network
-	downloads    singleflight.Group // by mediaKey: one fetch for callers asking at once
+	base          context.Context // ends when the server stops
+	store         *Store
+	log           waLog.Logger
+	dbName        string             // "PostgreSQL" or "SQLite"
+	deviceName    string             // DEVICE_NAME
+	tokenRequired bool               // API_TOKEN is set
+	mediaDir      string             // inside the container
+	hostMediaDir  string             // the same folder as the host sees it (returned to callers)
+	sendAllow     map[string]bool    // chats we may send to (from any account); empty = nobody
+	autoDownload  map[string]bool    // chats whose media is downloaded as it arrives (in any account)
+	offline       bool               // tests: never connect to a network
+	downloads     singleflight.Group // by mediaKey: one fetch for callers asking at once
 
 	// Voice-note transcription (off while transcriber is nil)
 	transcriber     *transcriber

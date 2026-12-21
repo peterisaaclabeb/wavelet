@@ -14,20 +14,6 @@ import (
 	"github.com/gotd/td/tg"
 )
 
-func TestTelegramConfig(t *testing.T) {
-	if id, hash, err := telegramConfig("", ""); id != 0 || hash != "" || err != nil {
-		t.Fatalf("unset: %d %q %v", id, hash, err)
-	}
-	if id, _, err := telegramConfig(" 12345 ", "0123456789abcdef0123456789ABCDEF"); id != 12345 || err != nil {
-		t.Fatalf("valid: %d %v", id, err)
-	}
-	for _, c := range [][2]string{{"abc", "0123456789abcdef0123456789abcdef"}, {"12345", "short"}, {"12345", ""}, {"", "0123456789abcdef0123456789abcdef"}} {
-		if _, _, err := telegramConfig(c[0], c[1]); err == nil {
-			t.Fatalf("accepted %q %q", c[0], c[1])
-		}
-	}
-}
-
 // fakeTGAuth stands in for Telegram: code is the right login code, password the two-step password ("" = none).
 type fakeTGAuth struct {
 	code, pw string

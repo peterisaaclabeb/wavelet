@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -43,24 +42,6 @@ var (
 	errTGWrongPassword  = errors.New("wrong password: try again")
 	errTGNoAccount      = errors.New("this number has no Telegram account: sign up in the Telegram app first")
 )
-
-var tgHashRe = regexp.MustCompile(`^[0-9a-fA-F]{32}$`)
-
-// telegramConfig reads TELEGRAM_API_ID and TELEGRAM_API_HASH. Both empty = Telegram is off (no error).
-func telegramConfig(id, hash string) (int, string, error) {
-	id, hash = strings.TrimSpace(id), strings.TrimSpace(hash)
-	if id == "" && hash == "" {
-		return 0, "", nil
-	}
-	n, err := strconv.Atoi(id)
-	if err != nil || n <= 0 {
-		return 0, "", errors.New("TELEGRAM_API_ID must be the number my.telegram.org shows as api_id")
-	}
-	if !tgHashRe.MatchString(hash) {
-		return 0, "", errors.New("TELEGRAM_API_HASH must be the 32 letters and digits my.telegram.org shows as api_hash")
-	}
-	return n, hash, nil
-}
 
 // tgAccount is one Telegram user account, logged in (or being logged in) the way Telegram Desktop is.
 type tgAccount struct {
@@ -370,7 +351,7 @@ func (a *tgAccount) runClient(ctx context.Context) error {
 			_ = disp.Handle(ctx, u) // the QR login's token updates
 			return gaps.Handle(ctx, u)
 		}),
-		Device: telegram.DeviceConfig{DeviceModel: env("DEVICE_NAME", "Wavelet"), SystemVersion: runtime.GOOS,
+		Device: telegram.DeviceConfig{DeviceModel: a.deviceName, SystemVersion: runtime.GOOS,
 			AppVersion: version, SystemLangCode: "en", LangCode: "en"},
 		OnConnectionState: func(s telegram.ConnectionState) {
 			a.connected.Store(s == telegram.ConnectionStateReady)

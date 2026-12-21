@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"wavelet/internal/config"
 
 	"github.com/mdp/qrterminal/v3"
 	"golang.org/x/term"
@@ -20,22 +21,22 @@ import (
 
 // runCLI handles the helper commands. They talk to the running server, so use them with
 // `docker compose exec wavelet wavelet <command>`. It returns false when no command was given (start the server).
-func runCLI(args []string) bool {
+func runCLI(cfg config.Config, args []string) bool {
 	if len(args) == 0 || args[0] == "serve" {
 		return false
 	}
 	port := "8780"
-	if _, p, err := net.SplitHostPort(env("LISTEN", ":8780")); err == nil && p != "" {
+	if _, p, err := net.SplitHostPort(cfg.Listen); err == nil && p != "" {
 		port = p
 	}
-	base := "http://127.0.0.1:" + port
+	cl := client{base: "http://127.0.0.1:" + port, token: cfg.APIToken}
 	switch args[0] {
 	case "status":
-		s, err := getStatus(base)
+		s, err := cl.getStatus()
 		exitOn(err)
 		printStatus(s)
 	case "accounts":
-		s, err := getStatus(base)
+		s, err := cl.getStatus()
 		exitOn(err)
 		printAccounts(s.Accounts)
 	case "link":
@@ -55,8 +56,8 @@ func runCLI(args []string) bool {
 			var r struct {
 				Account string `json:"account"`
 			}
-			exitOn(call(base, http.MethodPost, "/api/accounts", map[string]string{"network": netTelegram, "phone": phone}, &r))
-			followTGLogin(base, r.Account)
+			exitOn(cl.call(http.MethodPost, "/api/accounts", map[string]string{"network": netTelegram, "phone": phone}, &r))
+			cl.followTGLogin(r.Account)
 			return true
 		}
 		if len(rest) == 0 {
@@ -66,8 +67,8 @@ func runCLI(args []string) bool {
 		var r struct {
 			Account string `json:"account"`
 		}
-		exitOn(call(base, http.MethodPost, "/api/accounts", map[string]string{"phone": phone}, &r))
-		waitLinked(base, r.Account, phone == "")
+		exitOn(cl.call(http.MethodPost, "/api/accounts", map[string]string{"phone": phone}, &r))
+		cl.waitLinked(r.Account, phone == "")
 	case "relink":
 		account := ""
 		if len(args) > 1 {
@@ -77,12 +78,12 @@ func runCLI(args []string) bool {
 		var r struct {
 			Account string `json:"account"`
 		}
-		exitOn(call(base, http.MethodPost, "/api/relink", map[string]string{"account": account}, &r))
+		exitOn(cl.call(http.MethodPost, "/api/relink", map[string]string{"account": account}, &r))
 		if networkOf(r.Account) == netTelegram {
-			followTGLogin(base, r.Account)
+			cl.followTGLogin(r.Account)
 			return true
 		}
-		waitLinked(base, r.Account, false)
+		cl.waitLinked(r.Account, false)
 	case "unlink":
 		if len(args) < 2 {
 			exitOn(fmt.Errorf("say which account: wavelet unlink <number> (see wavelet accounts)"))
@@ -91,14 +92,14 @@ func runCLI(args []string) bool {
 		var r struct {
 			Warning string `json:"warning"`
 		}
-		exitOn(call(base, http.MethodDelete, "/api/accounts/"+url.PathEscape(accountName(account)), nil, &r))
+		exitOn(cl.call(http.MethodDelete, "/api/accounts/"+url.PathEscape(accountName(account)), nil, &r))
 		fmt.Printf("Unlinked %s. Its chats and messages are kept.\n", accountName(account))
 		if r.Warning != "" {
 			fmt.Println("Note:", r.Warning)
 		}
 	case "settings":
 		var st Settings
-		exitOn(call(base, http.MethodGet, "/api/settings", nil, &st))
+		exitOn(cl.call(http.MethodGet, "/api/settings", nil, &st))
 		b, _ := json.MarshalIndent(st, "", "  ")
 		fmt.Println(string(b))
 	case "version", "--version":
@@ -149,7 +150,7 @@ func answered(err error) bool {
 }
 
 // call sends a JSON request to the server and reads the JSON answer into out. Errors carry the server's message.
-func call(base, method, path string, body, out any) error {
+func (cl client) call(method, path string, body, out any) error {
 	var rd *bytes.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -157,13 +158,13 @@ func call(base, method, path string, body, out any) error {
 	} else {
 		rd = bytes.NewReader(nil)
 	}
-	req, _ := http.NewRequest(method, base+path, rd)
+	req, _ := http.NewRequest(method, cl.base+path, rd)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := do(req)
+	resp, err := cl.do(req)
 	if err != nil {
-		return fmt.Errorf("the server isn't answering on %s (is it running?): %w", base, err)
+		return fmt.Errorf("the server isn't answering on %s (is it running?): %w", cl.base, err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
@@ -184,9 +185,9 @@ func call(base, method, path string, body, out any) error {
 
 // waitLinked shows pairing codes for account until it is linked and connected.
 // A QR link starts as account "new"; it is done when an account that wasn't linked before is.
-func waitLinked(base, account string, qr bool) {
+func (cl client) waitLinked(account string, qr bool) {
 	before := map[string]bool{}
-	if s, err := getStatus(base); err == nil {
+	if s, err := cl.getStatus(); err == nil {
 		for _, a := range s.Accounts {
 			if a.Linked && a.Account != account {
 				before[a.Account] = true
@@ -200,7 +201,7 @@ func waitLinked(base, account string, qr bool) {
 	}
 	shown := ""
 	for deadline := time.Now().Add(15 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
-		s, err := getStatus(base)
+		s, err := cl.getStatus()
 		if err != nil {
 			if answered(err) {
 				exitOn(err)
@@ -228,9 +229,9 @@ func waitLinked(base, account string, qr bool) {
 	exitOn(fmt.Errorf("not linked after 15 minutes; run it again"))
 }
 
-func getStatus(base string) (Status, error) {
+func (cl client) getStatus() (Status, error) {
 	var s Status
-	err := call(base, http.MethodGet, "/api/status", nil, &s)
+	err := cl.call(http.MethodGet, "/api/status", nil, &s)
 	return s, err
 }
 
@@ -288,10 +289,16 @@ func printAccounts(list []AccountStatus) {
 	}
 }
 
-// do sends a request to the server, with API_TOKEN when it is set.
-func do(req *http.Request) (*http.Response, error) {
-	if t := os.Getenv("API_TOKEN"); t != "" {
-		req.Header.Set("Authorization", "Bearer "+t)
+// client talks to the running server's HTTP API.
+type client struct {
+	base  string // http://127.0.0.1:<port>
+	token string // API_TOKEN ("" = none)
+}
+
+// do sends a request to the server, with the API token when there is one.
+func (cl client) do(req *http.Request) (*http.Response, error) {
+	if cl.token != "" {
+		req.Header.Set("Authorization", "Bearer "+cl.token)
 	}
 	return http.DefaultClient.Do(req)
 }
@@ -329,9 +336,9 @@ func readSecret() string {
 
 // followTGLogin follows a Telegram login: it shows the QR code, or asks for the code and then the password, until the
 // account is logged in. A QR login starts as tg:new and is renamed to tg:<number> once it is in.
-func followTGLogin(base, account string) {
+func (cl client) followTGLogin(account string) {
 	before := map[string]bool{}
-	if s, err := getStatus(base); err == nil {
+	if s, err := cl.getStatus(); err == nil {
 		for _, a := range s.Accounts {
 			if a.Linked {
 				before[a.Account] = true
@@ -340,7 +347,7 @@ func followTGLogin(base, account string) {
 	}
 	shownURL, tries, missing := "", 0, 0
 	for deadline := time.Now().Add(11 * time.Minute); time.Now().Before(deadline); time.Sleep(time.Second) {
-		s, err := getStatus(base)
+		s, err := cl.getStatus()
 		if err != nil {
 			if answered(err) {
 				exitOn(err)
@@ -375,14 +382,14 @@ func followTGLogin(base, account string) {
 			qrterminal.GenerateHalfBlock(shownURL, qrterminal.L, os.Stdout)
 		case me.WaitingCode:
 			fmt.Printf("The login code Telegram sent you (by %s): ", first(me.CodeSentVia, "Telegram"))
-			tgSubmit(base, account, "code", readLine(), &tries)
+			cl.tgSubmit(account, "code", readLine(), &tries)
 		case me.WaitingPassword:
 			hint := ""
 			if me.PasswordHint != "" {
 				hint = " (hint: " + me.PasswordHint + ")"
 			}
 			fmt.Printf("This account has a two-step verification password%s. Password: ", hint)
-			tgSubmit(base, account, "password", readSecret(), &tries)
+			cl.tgSubmit(account, "password", readSecret(), &tries)
 		case !me.Linking && me.Error != "":
 			exitOn(fmt.Errorf("%s", me.Error))
 		}
@@ -390,8 +397,8 @@ func followTGLogin(base, account string) {
 	exitOn(fmt.Errorf("not logged in after 10 minutes; run it again"))
 }
 
-func tgSubmit(base, account, kind, value string, tries *int) {
-	err := call(base, http.MethodPost, "/api/accounts/"+url.PathEscape(account)+"/"+kind, map[string]string{kind: value}, nil)
+func (cl client) tgSubmit(account, kind, value string, tries *int) {
+	err := cl.call(http.MethodPost, "/api/accounts/"+url.PathEscape(account)+"/"+kind, map[string]string{kind: value}, nil)
 	if err == nil {
 		fmt.Println("Checking…")
 		return

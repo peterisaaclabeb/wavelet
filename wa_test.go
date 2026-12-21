@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -293,9 +292,7 @@ func TestFreshClientAfterLogout(t *testing.T) {
 
 func TestProtect(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
-	t.Setenv("API_TOKEN", "")
-	t.Setenv("ALLOWED_HOSTS", "wavelet.example")
-	h := protect(ok)
+	h := protect(ok, []string{"wavelet.example"}, "")
 	try := func(method, host, ctype, origin, auth string) int {
 		r := httptest.NewRequest(method, "http://"+host+"/api/send", strings.NewReader("{}"))
 		r.Host = host
@@ -330,8 +327,7 @@ func TestProtect(t *testing.T) {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)
 		}
 	}
-	t.Setenv("API_TOKEN", "s3cret")
-	h = protect(ok)
+	h = protect(ok, nil, "s3cret")
 	if got := try("GET", "127.0.0.1", "", "", ""); got != 401 {
 		t.Errorf("no token: %d", got)
 	}
@@ -492,25 +488,5 @@ func TestAccountName(t *testing.T) {
 		if got := accountName(in); got != want {
 			t.Errorf("accountName(%q) = %q, want %q", in, got, want)
 		}
-	}
-}
-
-func TestLoadConfig(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "wavelet.env")
-	os.WriteFile(path, []byte("# comment\nWAVELET_T1=one\nexport WAVELET_T2 = \"two words\"\nWAVELET_T3=kept\n"), 0o600)
-	t.Setenv("WAVELET_T3", "from env")
-	t.Setenv("WAVELET_T1", "")
-	os.Unsetenv("WAVELET_T1")
-	t.Setenv("WAVELET_T2", "")
-	os.Unsetenv("WAVELET_T2")
-	rest, err := loadConfig([]string{"status", "--config", path})
-	if err != nil || len(rest) != 1 || rest[0] != "status" {
-		t.Fatalf("args %v, %v", rest, err)
-	}
-	if os.Getenv("WAVELET_T1") != "one" || os.Getenv("WAVELET_T2") != "two words" || os.Getenv("WAVELET_T3") != "from env" {
-		t.Fatalf("got %q %q %q", os.Getenv("WAVELET_T1"), os.Getenv("WAVELET_T2"), os.Getenv("WAVELET_T3"))
-	}
-	if _, err := loadConfig([]string{"--config=" + path + ".missing"}); err == nil {
-		t.Fatal("a missing --config file was ignored")
 	}
 }

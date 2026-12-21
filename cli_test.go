@@ -16,16 +16,14 @@ func TestCLIStatusErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	t.Setenv("API_TOKEN", "wrong")
-	if _, err := getStatus(srv.URL); err == nil || err.Error() != "missing or wrong API token" || !answered(err) {
+	if _, err := (client{base: srv.URL, token: "wrong"}).getStatus(); err == nil || err.Error() != "missing or wrong API token" || !answered(err) {
 		t.Errorf("wrong token: err %v, want the server's message as an answer", err)
 	}
-	t.Setenv("API_TOKEN", "right")
-	if s, err := getStatus(srv.URL); err != nil || s.Version != "test" || len(s.Accounts) != 1 {
+	if s, err := (client{base: srv.URL, token: "right"}).getStatus(); err != nil || s.Version != "test" || len(s.Accounts) != 1 {
 		t.Errorf("status: %+v, %v", s, err)
 	}
 	srv.Close()
-	if _, err := getStatus(srv.URL); err == nil || answered(err) {
+	if _, err := (client{base: srv.URL}).getStatus(); err == nil || answered(err) {
 		t.Errorf("server down: err %v, want a connection error (worth retrying)", err)
 	}
 }
