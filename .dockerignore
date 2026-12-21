@@ -1,0 +1,15 @@
+# Only the Go sources are needed to build the image.
+.git
+.github
+.claude
+.env
+data/
+docs/
+*.exe
+*.md
+*.db
+*.db-*
+install.sh
+install.ps1
+compose.yaml
+wavelet.env*
