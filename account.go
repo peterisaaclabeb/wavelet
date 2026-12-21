@@ -15,6 +15,7 @@ import (
 
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	waLog "go.mau.fi/whatsmeow/util/log"
+	"golang.org/x/sync/singleflight"
 )
 
 // Networks an account can be on.
@@ -50,18 +51,18 @@ type Connector struct {
 	base         context.Context // ends when the server stops
 	store        *Store
 	log          waLog.Logger
-	mediaDir     string          // inside the container
-	hostMediaDir string          // the same folder as the host sees it (returned to callers)
-	sendAllow    map[string]bool // chats we may send to (from any account); empty = nobody
-	autoDownload map[string]bool // chats whose media is downloaded as it arrives (in any account)
-	offline      bool            // tests: never connect to a network
-	downloading  sync.Map        // "chat/id" -> *sync.Mutex
+	mediaDir     string             // inside the container
+	hostMediaDir string             // the same folder as the host sees it (returned to callers)
+	sendAllow    map[string]bool    // chats we may send to (from any account); empty = nobody
+	autoDownload map[string]bool    // chats whose media is downloaded as it arrives (in any account)
+	offline      bool               // tests: never connect to a network
+	downloads    singleflight.Group // by mediaKey: one fetch for callers asking at once
 
 	// Voice-note transcription (off while transcriber is nil)
 	transcriber     *transcriber
 	transcribeAuto  bool               // TRANSCRIBE_AUTO: transcribe new voice notes as they arrive
 	transcribeQueue chan transcribeJob // new voice notes waiting
-	transcribing    sync.Map           // "chat/id" -> *sync.Mutex
+	transcriptions  singleflight.Group // by mediaKey
 
 	// WhatsApp
 	container    *sqlstore.Container // WhatsApp's keys and sessions, one device per account
@@ -262,7 +263,8 @@ func (c *Connector) Download(ctx context.Context, account, chat, id string) (str
 	return c.hostPath(rel), nil
 }
 
-// download is Download returning the file's path inside the media folder.
+// download is Download returning the file's path inside the media folder. Callers asking for the same media at
+// once share one fetch.
 func (c *Connector) download(ctx context.Context, account, chat, id string) (string, error) {
 	m, err := c.store.GetMessage(ctx, accountName(account), chat, id)
 	if err != nil {
@@ -271,27 +273,42 @@ func (c *Connector) download(ctx context.Context, account, chat, id string) (str
 	if m == nil {
 		return "", fmt.Errorf("message %s not found", id)
 	}
-	lockAny, _ := c.downloading.LoadOrStore(mediaKey(m), &sync.Mutex{})
-	lock := lockAny.(*sync.Mutex)
-	lock.Lock()
-	defer lock.Unlock()
-
-	rel := ""
-	if m.MediaPath != "" {
-		rel = m.MediaPath
-	} else if m.Network == netWhatsApp {
-		if other, _ := c.store.GetMessage(ctx, "", m.ChatJID, m.ID); other != nil && other.MediaPath != "" {
-			rel = other.MediaPath // another account already fetched this group message
-		}
-	}
-	if rel != "" {
-		if _, err := os.Stat(filepath.Join(c.mediaDir, rel)); err == nil {
-			if m.MediaPath == "" {
-				_ = c.store.SetMediaPath(ctx, m.Account, m.ChatJID, m.ID, rel)
-			}
+	rel, err, _ := c.downloads.Do(mediaKey(m), func() (any, error) {
+		if rel := c.storedMedia(ctx, m); rel != "" {
 			return rel, nil
 		}
+		return c.fetchToMediaDir(ctx, m)
+	})
+	if err != nil {
+		return "", err
 	}
+	return rel.(string), nil
+}
+
+// storedMedia is the path of m's media if it is already in the media folder ("" if not). A WhatsApp message
+// another account downloaded counts, and is recorded on m's copy too.
+func (c *Connector) storedMedia(ctx context.Context, m *Message) string {
+	rel := ""
+	if now, _ := c.store.GetMessage(ctx, m.Account, m.ChatJID, m.ID); now != nil {
+		rel = now.MediaPath // perhaps set since m was read
+	}
+	if rel == "" && m.Network == netWhatsApp {
+		if other, _ := c.store.GetMessage(ctx, "", m.ChatJID, m.ID); other != nil {
+			rel = other.MediaPath
+		}
+	}
+	if rel == "" {
+		return ""
+	}
+	if _, err := os.Stat(filepath.Join(c.mediaDir, rel)); err != nil {
+		return "" // deleted from the folder: fetch it again
+	}
+	_ = c.store.SetMediaPath(ctx, m.Account, m.ChatJID, m.ID, rel)
+	return rel
+}
+
+// fetchToMediaDir downloads m's media from its network into the media folder and records it.
+func (c *Connector) fetchToMediaDir(ctx context.Context, m *Message) (string, error) {
 	if m.MediaType == "" {
 		return "", errNoMedia
 	}
@@ -299,7 +316,7 @@ func (c *Connector) download(ctx context.Context, account, chat, id string) (str
 	if a == nil {
 		return "", fmt.Errorf("not connected to %s (no linked account is connected)", networkLabel(networkOf(m.Account)))
 	}
-	rel = mediaPath(m)
+	rel := mediaPath(m)
 	full := filepath.Join(c.mediaDir, rel)
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return "", err

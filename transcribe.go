@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -130,14 +129,20 @@ func (c *Connector) Transcribe(ctx context.Context, account, chat, id string) (s
 	if c.transcriber == nil {
 		return "", errTranscribeOff
 	}
-	lockAny, _ := c.transcribing.LoadOrStore(mediaKey(m), &sync.Mutex{})
-	lock := lockAny.(*sync.Mutex)
-	lock.Lock()
-	defer lock.Unlock()
-	if again, _ := c.store.GetMessage(ctx, m.Account, m.ChatJID, m.ID); again != nil && again.Transcript != "" {
-		return again.Transcript, nil // done while we waited
+	text, err, _ := c.transcriptions.Do(mediaKey(m), func() (any, error) {
+		if now, _ := c.store.GetMessage(ctx, m.Account, m.ChatJID, m.ID); now != nil && now.Transcript != "" {
+			return now.Transcript, nil // done just before
+		}
+		return c.transcribeNow(ctx, m)
+	})
+	if err != nil {
+		return "", err
 	}
+	return text.(string), nil
+}
 
+// transcribeNow downloads a voice note, transcribes it and stores the text.
+func (c *Connector) transcribeNow(ctx context.Context, m *Message) (string, error) {
 	rel, err := c.download(ctx, m.Account, m.ChatJID, m.ID)
 	if err != nil {
 		return "", fmt.Errorf("downloading the audio: %w", err)
