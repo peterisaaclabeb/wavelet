@@ -13,7 +13,7 @@ import (
 	"github.com/mdp/qrterminal/v3"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
-	"go.mau.fi/whatsmeow/store"
+	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	waLog "go.mau.fi/whatsmeow/util/log"
@@ -46,7 +46,7 @@ type waAccount struct {
 const newAccountKey = "new"
 
 // addWhatsApp starts managing a device. key names it until it is linked (linked devices are named by their number).
-func (c *Connector) addWhatsApp(device *store.Device, key string) *waAccount {
+func (c *Connector) addWhatsApp(device *wastore.Device, key string) *waAccount {
 	if device.ID != nil {
 		key = device.ID.User
 	}

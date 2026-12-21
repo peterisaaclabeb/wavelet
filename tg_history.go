@@ -25,8 +25,6 @@ type tgHistoryAPI interface {
 	MessagesGetHistory(ctx context.Context, req *tg.MessagesGetHistoryRequest) (tg.MessagesMessagesClass, error)
 }
 
-func tgHistoryKey(account string) string { return "tg_history:" + account }
-
 // tgDialog is one chat in the chat list.
 type tgDialog struct {
 	peer  tg.PeerClass

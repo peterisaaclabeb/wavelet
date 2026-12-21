@@ -1,13 +1,13 @@
-package main
+package store
 
 import (
 	"context"
-	"database/sql"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"wavelet/internal/core"
+	"wavelet/internal/storetest"
 )
 
 // Runs against SQLite in a temp folder. Set TEST_POSTGRES_URL to run the same checks on PostgreSQL too.
@@ -21,16 +21,11 @@ func TestStoreSQLite(t *testing.T) {
 }
 
 func TestStorePostgres(t *testing.T) {
-	url := os.Getenv("TEST_POSTGRES_URL") // an empty, throwaway database
-	if url == "" {
-		t.Skip("TEST_POSTGRES_URL not set")
-	}
-	db, dialect, err := OpenDatabase(url)
+	db, dialect, err := OpenDatabase(storetest.PostgresURL(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dropTables(db)
-	t.Cleanup(func() { dropTables(db); db.Close() })
+	t.Cleanup(func() { db.Close() })
 	testStore(t, &Store{db: db, sqlite: dialect == "sqlite3"})
 }
 
@@ -51,7 +46,7 @@ func testStore(t *testing.T, s *Store) {
 		t.Fatal(err)
 	}
 	for i, txt := range []string{"photo caption", "", "price 335"} {
-		m := &Message{Account: "1", ChatJID: chat, ID: string(rune('A' + i)), Sender: "1@lid", Timestamp: t0.Add(time.Duration(i) * time.Minute),
+		m := &core.Message{Account: "1", ChatJID: chat, ID: string(rune('A' + i)), Sender: "1@lid", Timestamp: t0.Add(time.Duration(i) * time.Minute),
 			Kind: "image", Text: txt, AlbumParent: "ALB", Raw: []byte{1, 2}}
 		if err := s.SaveMessage(ctx, m); err != nil {
 			t.Fatal(err)
@@ -61,23 +56,23 @@ func testStore(t *testing.T, s *Store) {
 	if err := s.EditMessage(ctx, "1", chat, "A", "edited caption"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveMessage(ctx, &Message{Account: "1", ChatJID: chat, ID: "A", Timestamp: t0, Kind: "image", Text: "photo caption"}); err != nil {
+	if err := s.SaveMessage(ctx, &core.Message{Account: "1", ChatJID: chat, ID: "A", Timestamp: t0, Kind: "image", Text: "photo caption"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetMediaPath(ctx, "1", chat, "B", "123@g.us/B.jpg"); err != nil {
 		t.Fatal(err)
 	}
 
-	chats, err := s.ListChats(ctx, ChatQuery{Search: "wor", Limit: 10})
+	chats, err := s.ListChats(ctx, core.ChatQuery{Search: "wor", Limit: 10})
 	if err != nil || len(chats) != 1 || chats[0].Name != "Work" || chats[0].LastMessageAt == nil || !chats[0].LastMessageAt.Equal(t0) {
 		t.Fatalf("chats = %+v, %v", chats, err)
 	}
 	after := t0.Add(30 * time.Second)
-	msgs, err := s.ListMessages(ctx, MessageQuery{Chat: chat, After: &after})
+	msgs, err := s.ListMessages(ctx, core.MessageQuery{Chat: chat, After: &after})
 	if err != nil || len(msgs) != 2 || msgs[0].ID != "B" || msgs[1].Text != "price 335" {
 		t.Fatalf("after: %+v, %v", msgs, err)
 	}
-	msgs, err = s.ListMessages(ctx, MessageQuery{Chat: chat, Search: "EDITED", Newest: true})
+	msgs, err = s.ListMessages(ctx, core.MessageQuery{Chat: chat, Search: "EDITED", Newest: true})
 	if err != nil || len(msgs) != 1 || msgs[0].Text != "edited caption" || !msgs[0].Edited || !msgs[0].Timestamp.Equal(t0) {
 		t.Fatalf("search: %+v, %v", msgs, err)
 	}
@@ -93,22 +88,22 @@ func testStore(t *testing.T, s *Store) {
 	}
 
 	// A second account in the same group keeps its own copy; filters keep them apart.
-	if err := s.SaveMessage(ctx, &Message{Account: "2", ChatJID: chat, ID: "A", Timestamp: t0, Kind: "text", Text: "photo caption"}); err != nil {
+	if err := s.SaveMessage(ctx, &core.Message{Account: "2", ChatJID: chat, ID: "A", Timestamp: t0, Kind: "text", Text: "photo caption"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.UpsertChat(ctx, "2", chat, "Work (2)", true, t0); err != nil {
 		t.Fatal(err)
 	}
-	if msgs, _ := s.ListMessages(ctx, MessageQuery{Account: "2"}); len(msgs) != 1 || msgs[0].Account != "2" || msgs[0].Edited {
+	if msgs, _ := s.ListMessages(ctx, core.MessageQuery{Account: "2"}); len(msgs) != 1 || msgs[0].Account != "2" || msgs[0].Edited {
 		t.Fatalf("account 2: %+v", msgs)
 	}
-	if msgs, _ := s.ListMessages(ctx, MessageQuery{Account: "1"}); len(msgs) != 3 {
+	if msgs, _ := s.ListMessages(ctx, core.MessageQuery{Account: "1"}); len(msgs) != 3 {
 		t.Fatalf("account 1: %d messages", len(msgs))
 	}
-	if chats, _ := s.ListChats(ctx, ChatQuery{Limit: 10}); len(chats) != 2 {
+	if chats, _ := s.ListChats(ctx, core.ChatQuery{Limit: 10}); len(chats) != 2 {
 		t.Fatalf("both accounts' chats: %+v", chats)
 	}
-	if chats, _ := s.ListChats(ctx, ChatQuery{Account: "2", Limit: 10}); len(chats) != 1 || chats[0].Name != "Work (2)" {
+	if chats, _ := s.ListChats(ctx, core.ChatQuery{Account: "2", Limit: 10}); len(chats) != 1 || chats[0].Name != "Work (2)" {
 		t.Fatalf("account 2 chats: %+v", chats)
 	}
 	if s.ChatName(ctx, "1", chat) != "Work" {
@@ -127,23 +122,12 @@ func TestMigrateAccountsSQLite(t *testing.T) {
 }
 
 func TestMigrateAccountsPostgres(t *testing.T) {
-	url := os.Getenv("TEST_POSTGRES_URL")
-	if url == "" {
-		t.Skip("TEST_POSTGRES_URL not set")
-	}
-	db, dialect, err := OpenDatabase(url)
+	db, dialect, err := OpenDatabase(storetest.PostgresURL(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dropTables(db)
-	t.Cleanup(func() { dropTables(db); db.Close() })
+	t.Cleanup(func() { db.Close() })
 	testMigrate(t, &Store{db: db, sqlite: dialect == "sqlite3"})
-}
-
-func dropTables(db *sql.DB) {
-	for _, tb := range append([]string{"wa_messages", "wa_chats", "wa_state"}, tgTables...) {
-		db.Exec("DROP TABLE IF EXISTS " + tb)
-	}
 }
 
 // schemaV2 is the schema with accounts, before networks and Telegram (version 2).
@@ -198,19 +182,19 @@ func testMigrate(t *testing.T, s *Store) {
 	if err := s.Init(ctx, "201000000001"); err != nil { // running again changes nothing
 		t.Fatal(err)
 	}
-	msgs, err := s.ListMessages(ctx, MessageQuery{Account: "201000000001"})
-	if err != nil || len(msgs) != 1 || msgs[0].Text != "hello" || msgs[0].Network != netWhatsApp {
+	msgs, err := s.ListMessages(ctx, core.MessageQuery{Account: "201000000001"})
+	if err != nil || len(msgs) != 1 || msgs[0].Text != "hello" || msgs[0].Network != core.WhatsApp {
 		t.Fatalf("migrated messages: %+v %v", msgs, err)
 	}
-	chats, _ := s.ListChats(ctx, ChatQuery{Account: "201000000001", Limit: 10})
-	if len(chats) != 1 || chats[0].Name != "Group" || chats[0].Network != netWhatsApp {
+	chats, _ := s.ListChats(ctx, core.ChatQuery{Account: "201000000001", Limit: 10})
+	if len(chats) != 1 || chats[0].Name != "Group" || chats[0].Network != core.WhatsApp {
 		t.Fatalf("migrated chats: %+v", chats)
 	}
 	// The same message can now be stored for a second account.
-	if err := s.SaveMessage(ctx, &Message{Account: "201000000002", ChatJID: "g@g.us", ID: "X", Timestamp: time.Now(), Kind: "text"}); err != nil {
+	if err := s.SaveMessage(ctx, &core.Message{Account: "201000000002", ChatJID: "g@g.us", ID: "X", Timestamp: time.Now(), Kind: "text"}); err != nil {
 		t.Fatal(err)
 	}
-	if msgs, _ := s.ListMessages(ctx, MessageQuery{}); len(msgs) != 2 {
+	if msgs, _ := s.ListMessages(ctx, core.MessageQuery{}); len(msgs) != 2 {
 		t.Fatalf("want one copy per account, got %d", len(msgs))
 	}
 }
@@ -228,14 +212,14 @@ func TestAdoptOrphans(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, acct := range []string{"", ""} {
-		_ = s.SaveMessage(ctx, &Message{Account: acct, ChatJID: "c", ID: "1", Timestamp: time.Now(), Kind: "text"})
+		_ = s.SaveMessage(ctx, &core.Message{Account: acct, ChatJID: "c", ID: "1", Timestamp: time.Now(), Kind: "text"})
 	}
-	_ = s.SaveMessage(ctx, &Message{Account: "", ChatJID: "c", ID: "2", Timestamp: time.Now(), Kind: "text"})
-	_ = s.SaveMessage(ctx, &Message{Account: "9", ChatJID: "c", ID: "2", Timestamp: time.Now(), Kind: "text"}) // already has it
+	_ = s.SaveMessage(ctx, &core.Message{Account: "", ChatJID: "c", ID: "2", Timestamp: time.Now(), Kind: "text"})
+	_ = s.SaveMessage(ctx, &core.Message{Account: "9", ChatJID: "c", ID: "2", Timestamp: time.Now(), Kind: "text"}) // already has it
 	if err := s.AdoptOrphans(ctx, "9"); err != nil {
 		t.Fatal(err)
 	}
-	if msgs, _ := s.ListMessages(ctx, MessageQuery{Account: "9"}); len(msgs) != 2 {
+	if msgs, _ := s.ListMessages(ctx, core.MessageQuery{Account: "9"}); len(msgs) != 2 {
 		t.Fatalf("adopted: %+v", msgs)
 	}
 }
@@ -251,16 +235,11 @@ func TestMigrateNetworkSQLite(t *testing.T) {
 }
 
 func TestMigrateNetworkPostgres(t *testing.T) {
-	url := os.Getenv("TEST_POSTGRES_URL")
-	if url == "" {
-		t.Skip("TEST_POSTGRES_URL not set")
-	}
-	db, dialect, err := OpenDatabase(url)
+	db, dialect, err := OpenDatabase(storetest.PostgresURL(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dropTables(db)
-	t.Cleanup(func() { dropTables(db); db.Close() })
+	t.Cleanup(func() { db.Close() })
 	testMigrateNetwork(t, &Store{db: db, sqlite: dialect == "sqlite3"})
 }
 
@@ -292,13 +271,13 @@ func testMigrateNetwork(t *testing.T, s *Store) {
 			t.Fatal(err)
 		}
 	}
-	if msgs, _ := s.ListMessages(ctx, MessageQuery{Network: netWhatsApp}); len(msgs) != 1 || msgs[0].Network != netWhatsApp {
+	if msgs, _ := s.ListMessages(ctx, core.MessageQuery{Network: core.WhatsApp}); len(msgs) != 1 || msgs[0].Network != core.WhatsApp {
 		t.Fatalf("migrated messages: %+v", msgs)
 	}
-	if chats, _ := s.ListChats(ctx, ChatQuery{Network: netWhatsApp}); len(chats) != 1 {
+	if chats, _ := s.ListChats(ctx, core.ChatQuery{Network: core.WhatsApp}); len(chats) != 1 {
 		t.Fatalf("migrated chats: %+v", chats)
 	}
-	if msgs, _ := s.ListMessages(ctx, MessageQuery{Network: netTelegram}); len(msgs) != 0 {
+	if msgs, _ := s.ListMessages(ctx, core.MessageQuery{Network: core.Telegram}); len(msgs) != 0 {
 		t.Fatalf("telegram filter: %+v", msgs)
 	}
 }
@@ -314,16 +293,11 @@ func TestTelegramStore(t *testing.T) {
 }
 
 func TestTelegramStorePostgres(t *testing.T) {
-	url := os.Getenv("TEST_POSTGRES_URL")
-	if url == "" {
-		t.Skip("TEST_POSTGRES_URL not set")
-	}
-	db, dialect, err := OpenDatabase(url)
+	db, dialect, err := OpenDatabase(storetest.PostgresURL(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dropTables(db)
-	t.Cleanup(func() { dropTables(db); db.Close() })
+	t.Cleanup(func() { db.Close() })
 	testTelegramStore(t, &Store{db: db, sqlite: dialect == "sqlite3"})
 }
 
@@ -335,11 +309,11 @@ func testTelegramStore(t *testing.T, s *Store) {
 	// The same phone number on both networks: two accounts, kept apart.
 	_ = s.UpsertChat(ctx, "201000000001", "g@g.us", "WA group", true, time.Now())
 	_ = s.UpsertChat(ctx, "tg:201000000001", "tg:-100789", "TG group", true, time.Now())
-	_ = s.SaveMessage(ctx, &Message{Account: "tg:201000000001", ChatJID: "tg:-100789", ID: "5", Timestamp: time.Now(), Kind: "text"})
-	if chats, _ := s.ListChats(ctx, ChatQuery{Network: netTelegram}); len(chats) != 1 || chats[0].Name != "TG group" || chats[0].Network != netTelegram {
+	_ = s.SaveMessage(ctx, &core.Message{Account: "tg:201000000001", ChatJID: "tg:-100789", ID: "5", Timestamp: time.Now(), Kind: "text"})
+	if chats, _ := s.ListChats(ctx, core.ChatQuery{Network: core.Telegram}); len(chats) != 1 || chats[0].Name != "TG group" || chats[0].Network != core.Telegram {
 		t.Fatalf("telegram chats: %+v", chats)
 	}
-	if msgs, _ := s.ListMessages(ctx, MessageQuery{Account: "tg:201000000001"}); len(msgs) != 1 || msgs[0].Network != netTelegram {
+	if msgs, _ := s.ListMessages(ctx, core.MessageQuery{Account: "tg:201000000001"}); len(msgs) != 1 || msgs[0].Network != core.Telegram {
 		t.Fatalf("telegram messages: %+v", msgs)
 	}
 
@@ -387,10 +361,16 @@ func testTelegramStore(t *testing.T, s *Store) {
 	if _, ok, _ := s.TGState(ctx, "tg:201000000002"); ok {
 		t.Fatal("state kept after delete")
 	}
-	if msgs, _ := s.ListMessages(ctx, MessageQuery{Account: "tg:201000000002"}); len(msgs) != 0 {
+	if msgs, _ := s.ListMessages(ctx, core.MessageQuery{Account: "tg:201000000002"}); len(msgs) != 0 {
 		t.Fatal("unexpected messages")
 	}
-	if msgs, _ := s.ListMessages(ctx, MessageQuery{Account: "tg:201000000001"}); len(msgs) != 1 {
+	if msgs, _ := s.ListMessages(ctx, core.MessageQuery{Account: "tg:201000000001"}); len(msgs) != 1 {
 		t.Fatal("messages must survive forgetting a session")
+	}
+}
+
+func TestDatabaseURL(t *testing.T) {
+	if _, _, err := OpenDatabase("host=localhost user=wa dbname=x"); err == nil {
+		t.Error("keyword connection string accepted as a SQLite path")
 	}
 }

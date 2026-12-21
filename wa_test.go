@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wavelet/internal/store"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mau.fi/whatsmeow/proto/waCommon"
@@ -106,12 +107,12 @@ func TestHelpers(t *testing.T) {
 // newTestConnector builds a connector on a temp SQLite database with an unlinked, unconnected WhatsApp client.
 func newTestConnector(t *testing.T) *Connector {
 	t.Helper()
-	db, dialect, err := OpenDatabase("sqlite://" + filepath.Join(t.TempDir(), "t.db"))
+	db, dialect, err := store.OpenDatabase("sqlite://" + filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	st := &Store{db: db, sqlite: true}
+	st := store.New(db, dialect)
 	if err := st.Init(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
@@ -375,12 +376,6 @@ func TestCanonicalChat(t *testing.T) {
 	grp, _ := types.ParseJID("120363000000000000@g.us")
 	if got := c.accounts[0].(*waAccount).canonicalChat(context.Background(), grp, in); got != grp {
 		t.Errorf("group changed to %s", got)
-	}
-}
-
-func TestDatabaseURL(t *testing.T) {
-	if _, _, err := OpenDatabase("host=localhost user=wa dbname=x"); err == nil {
-		t.Error("keyword connection string accepted as a SQLite path")
 	}
 }
 

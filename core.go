@@ -1,6 +1,9 @@
 package main
 
-import "wavelet/internal/core"
+import (
+	"wavelet/internal/core"
+	"wavelet/internal/store"
+)
 
 // Names for internal/core's types and helpers, while the rest of package main moves into its own packages (see
 // docs/design/code-review-2026-12-21.md). Each goes once nothing here uses it.
@@ -12,6 +15,8 @@ type (
 	AccountStatus = core.AccountStatus
 	Status        = core.Status
 	Settings      = core.Settings
+	Store         = store.Store
+	TGState       = store.TGState
 )
 
 const (
@@ -23,6 +28,7 @@ var (
 	accountName  = core.AccountName
 	networkOf    = core.NetworkOf
 	networkLabel = core.NetworkLabel
+	tgHistoryKey = store.TGHistoryKey
 
 	errNoAccount  = core.ErrNoAccount
 	errNotAllowed = core.ErrNotAllowed

@@ -1,4 +1,4 @@
-package main
+package store
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"wavelet/internal/core"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // driver "pgx" (PostgreSQL)
 	_ "modernc.org/sqlite"             // driver "sqlite" (pure Go, no cgo)
@@ -28,6 +29,9 @@ type Store struct {
 //	empty                                                  → SQLite at /data/wavelet.db
 //
 // It returns the database and the whatsmeow dialect name ("postgres" or "sqlite3").
+// New wraps a database opened with OpenDatabase (dialect is what it returned). Call Init before using it.
+func New(db *sql.DB, dialect string) *Store { return &Store{db: db, sqlite: dialect == "sqlite3"} }
+
 func OpenDatabase(url string) (*sql.DB, string, error) {
 	if strings.HasPrefix(url, "postgres://") || strings.HasPrefix(url, "postgresql://") {
 		db, err := sql.Open("pgx", url)
@@ -381,7 +385,7 @@ func (s *Store) UpsertChat(ctx context.Context, account, jid, name string, isGro
 			is_group = EXCLUDED.is_group,
 			last_message_at = GREATEST(COALESCE(wa_chats.last_message_at, EXCLUDED.last_message_at),
 			                           COALESCE(EXCLUDED.last_message_at, wa_chats.last_message_at))`),
-		account, jid, name, isGroup, atArg, networkOf(account))
+		account, jid, name, isGroup, atArg, core.NetworkOf(account))
 	return err
 }
 
@@ -392,7 +396,7 @@ func (s *Store) ChatName(ctx context.Context, account, jid string) string {
 }
 
 // SaveMessage inserts a message, or refreshes it when seen again (history sync), keeping a downloaded file and edits.
-func (s *Store) SaveMessage(ctx context.Context, m *Message) error {
+func (s *Store) SaveMessage(ctx context.Context, m *core.Message) error {
 	_, err := s.db.ExecContext(ctx, s.q(`
 		INSERT INTO wa_messages (chat_jid, id, sender, sender_name, from_me, ts, kind, text, media_type, mimetype,
 			file_name, file_length, album_parent, quoted_id, forwarded, raw, account, network)
@@ -406,7 +410,7 @@ func (s *Store) SaveMessage(ctx context.Context, m *Message) error {
 			file_length = EXCLUDED.file_length, album_parent = EXCLUDED.album_parent, quoted_id = EXCLUDED.quoted_id,
 			forwarded = EXCLUDED.forwarded, raw = EXCLUDED.raw`),
 		m.ChatJID, m.ID, m.Sender, m.SenderName, m.FromMe, s.t(m.Timestamp), m.Kind, m.Text, m.MediaType, m.Mimetype,
-		m.FileName, m.FileLength, m.AlbumParent, m.QuotedID, m.Forwarded, m.Raw, m.Account, networkOf(m.Account))
+		m.FileName, m.FileLength, m.AlbumParent, m.QuotedID, m.Forwarded, m.Raw, m.Account, core.NetworkOf(m.Account))
 	return err
 }
 
@@ -443,11 +447,11 @@ const msgCols = `chat_jid, id, sender, sender_name, from_me, ts, kind, text, med
 
 const selectCols = msgCols + `, account, network, transcript`
 
-func scanMessages(rows *sql.Rows) ([]Message, error) {
+func scanMessages(rows *sql.Rows) ([]core.Message, error) {
 	defer rows.Close()
-	out := []Message{}
+	out := []core.Message{}
 	for rows.Next() {
-		var m Message
+		var m core.Message
 		if err := rows.Scan(&m.ChatJID, &m.ID, &m.Sender, &m.SenderName, &m.FromMe, &timeScanner{t: &m.Timestamp},
 			&m.Kind, &m.Text, &m.MediaType, &m.Mimetype, &m.FileName, &m.FileLength, &m.AlbumParent, &m.QuotedID,
 			&m.Forwarded, &m.Edited, &m.Deleted, &m.MediaPath, &m.Raw, &m.Account, &m.Network, &m.Transcript); err != nil {
@@ -460,8 +464,8 @@ func scanMessages(rows *sql.Rows) ([]Message, error) {
 
 // GetMessage finds a message by id; chat and account narrow it down when given ("" = any). Copies of one WhatsApp
 // message in several accounts are the same message (a copy with downloaded media comes first); anything else that
-// matches more than one message is errAmbiguous, so a caller never gets another chat's message by mistake.
-func (s *Store) GetMessage(ctx context.Context, account, chat, id string) (*Message, error) {
+// matches more than one message is core.ErrAmbiguous, so a caller never gets another chat's message by mistake.
+func (s *Store) GetMessage(ctx context.Context, account, chat, id string) (*core.Message, error) {
 	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+selectCols+` FROM wa_messages
 		WHERE id = $1 AND ($2 = '' OR chat_jid = $2) AND ($3 = '' OR account = $3)
 		ORDER BY CASE WHEN media_path <> '' THEN 0 ELSE 1 END, account LIMIT 50`), id, chat, account)
@@ -473,14 +477,14 @@ func (s *Store) GetMessage(ctx context.Context, account, chat, id string) (*Mess
 		return nil, err
 	}
 	for _, m := range ms[1:] {
-		if m.ChatJID != ms[0].ChatJID || m.Network != ms[0].Network || m.Network != netWhatsApp {
-			return nil, errAmbiguous
+		if m.ChatJID != ms[0].ChatJID || m.Network != ms[0].Network || m.Network != core.WhatsApp {
+			return nil, core.ErrAmbiguous
 		}
 	}
 	return &ms[0], nil
 }
 
-func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]Message, error) {
+func (s *Store) ListMessages(ctx context.Context, q core.MessageQuery) ([]core.Message, error) {
 	if q.Limit <= 0 {
 		q.Limit = 100
 	}
@@ -502,7 +506,7 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]Message, er
 }
 
 // ListChats lists chats, most recently active first.
-func (s *Store) ListChats(ctx context.Context, q ChatQuery) ([]Chat, error) {
+func (s *Store) ListChats(ctx context.Context, q core.ChatQuery) ([]core.Chat, error) {
 	if q.Limit <= 0 {
 		q.Limit = 50
 	}
@@ -518,9 +522,9 @@ func (s *Store) ListChats(ctx context.Context, q ChatQuery) ([]Chat, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []Chat{}
+	out := []core.Chat{}
 	for rows.Next() {
-		var c Chat
+		var c core.Chat
 		var at time.Time
 		ts := &timeScanner{t: &at}
 		if err := rows.Scan(&c.Account, &c.Network, &c.JID, &c.Name, &c.IsGroup, ts); err != nil {

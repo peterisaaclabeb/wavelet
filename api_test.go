@@ -6,32 +6,28 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"wavelet/internal/store"
+	"wavelet/internal/storetest"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
 // forEachDB runs fn with a fresh offline Connector on SQLite, and on PostgreSQL when TEST_POSTGRES_URL is set
-// (an empty, throwaway database: its tables are dropped).
+// (each test in a schema of its own).
 func forEachDB(t *testing.T, fn func(t *testing.T, c *Connector)) {
 	t.Run("sqlite", func(t *testing.T) { fn(t, connectorOn(t, newSQLiteStore(t))) })
 	t.Run("postgres", func(t *testing.T) {
-		url := os.Getenv("TEST_POSTGRES_URL")
-		if url == "" {
-			t.Skip("TEST_POSTGRES_URL not set")
-		}
-		db, dialect, err := OpenDatabase(url)
+		db, dialect, err := store.OpenDatabase(storetest.PostgresURL(t))
 		if err != nil {
 			t.Fatal(err)
 		}
-		dropTables(db)
-		t.Cleanup(func() { dropTables(db); db.Close() })
-		fn(t, connectorOn(t, &Store{db: db, sqlite: dialect == "sqlite3"}))
+		t.Cleanup(func() { db.Close() })
+		fn(t, connectorOn(t, store.New(db, dialect)))
 	})
 }
 
@@ -252,10 +248,10 @@ func TestMCPTools(t *testing.T) {
 
 func newSQLiteStore(t *testing.T) *Store {
 	t.Helper()
-	db, dialect, err := OpenDatabase("sqlite://" + filepath.Join(t.TempDir(), "t.db"))
+	db, dialect, err := store.OpenDatabase("sqlite://" + filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	return &Store{db: db, sqlite: dialect == "sqlite3"}
+	return store.New(db, dialect)
 }

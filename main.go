@@ -19,9 +19,10 @@ import (
 	"syscall"
 	"time"
 	"wavelet/internal/config"
+	"wavelet/internal/store"
 
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
-	"go.mau.fi/whatsmeow/store"
+	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	waLog "go.mau.fi/whatsmeow/util/log"
 	"google.golang.org/protobuf/proto"
@@ -66,12 +67,12 @@ func main() {
 		log.Warnf("%s", w)
 	}
 
-	sqlDB, dialect, err := OpenDatabase(cfg.DatabaseURL)
+	sqlDB, dialect, err := store.OpenDatabase(cfg.DatabaseURL)
 	if err != nil {
 		log.Errorf("database: %v", err)
 		os.Exit(1)
 	}
-	st := &Store{db: sqlDB, sqlite: dialect == "sqlite3"}
+	st := store.New(sqlDB, dialect)
 	dbName := map[string]string{"postgres": "PostgreSQL", "sqlite3": "SQLite"}[dialect]
 	container := sqlstore.NewWithDB(sqlDB, dialect, waLog.Stdout("store", "WARN", false))
 	if err := container.Upgrade(ctx); err != nil {
@@ -98,8 +99,8 @@ func main() {
 		}
 	}
 	// The name WhatsApp shows under Linked devices (set when the device links).
-	store.DeviceProps.Os = proto.String(cfg.DeviceName)
-	store.DeviceProps.PlatformType = waCompanionReg.DeviceProps_DESKTOP.Enum()
+	wastore.DeviceProps.Os = proto.String(cfg.DeviceName)
+	wastore.DeviceProps.PlatformType = waCompanionReg.DeviceProps_DESKTOP.Enum()
 
 	conn := &Connector{
 		base: ctx, container: container, clientLog: waLog.Stdout("client", "WARN", false), store: st, log: log,

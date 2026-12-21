@@ -1,4 +1,4 @@
-package main
+package store
 
 import (
 	"context"
@@ -104,6 +104,9 @@ func (s *Store) SetTGAccessHash(ctx context.Context, account string, peer, hash 
 	return err
 }
 
+// TGHistoryKey is the wa_state key of how far fetching an account's older Telegram messages has got.
+func TGHistoryKey(account string) string { return "tg_history:" + account }
+
 var tgTables = []string{"tg_sessions", "tg_state", "tg_channel_state", "tg_peers"}
 
 // RenameTGAccount moves a Telegram account's session and state to a new name (tg:new becomes tg:<phone> on login).
@@ -136,7 +139,7 @@ func (s *Store) DeleteTGAccount(ctx context.Context, account string) error {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, s.q(`DELETE FROM wa_state WHERE key = $1`), tgHistoryKey(account)); err != nil {
+	if _, err := tx.ExecContext(ctx, s.q(`DELETE FROM wa_state WHERE key = $1`), TGHistoryKey(account)); err != nil {
 		return err
 	}
 	return tx.Commit()
