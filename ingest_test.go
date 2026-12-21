@@ -9,7 +9,7 @@ import (
 func TestIsGroupChat(t *testing.T) {
 	for chat, want := range map[string]bool{
 		"120363000000000000@g.us": true, "447700900222@s.whatsapp.net": false, "1234@lid": false,
-		"tg:500": false, "tg:-456": true, "tg:-100789": true,
+		"tg:500": false, "tg:-456": true, "tg:-1000000000789": true,
 	} {
 		if isGroupChat(chat) != want {
 			t.Errorf("isGroupChat(%q) = %v", chat, !want)

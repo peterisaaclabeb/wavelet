@@ -23,6 +23,8 @@ First public release.
 - Refreshes chat names at every login; deleted accounts show as "Deleted Account", as in Telegram's apps.
 - Carries on where it stopped if Wavelet restarts during the history fetch; chats with no stored messages (only
   "joined Telegram" and the like) are not listed; messages you forwarded to Saved Messages count as yours.
+- Chat IDs follow Telegram's Bot API numbering exactly: a channel is `tg:-100` and its 10-digit ID, and a basic
+  group whose ID starts with 100 is no longer mistaken for a channel.
 - Downloads media on request (or on arrival with `AUTO_DOWNLOAD_CHATS`), refreshing expired file references.
 - Sends text to `tg:` chats listed in `SEND_ALLOW`.
 - The installers can set it up (they check the API ID and hash), and the MCP tools describe `tg:` chats.

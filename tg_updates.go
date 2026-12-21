@@ -17,14 +17,17 @@ import (
 // and nothing is lost while Wavelet was down.
 
 // Chat IDs follow the Bot API numbering, with a tg: prefix: user 123 is tg:123, basic group 456 is tg:-456, and
-// supergroup or channel 789 is tg:-100789.
+// supergroup or channel 1234567890 is tg:-1001234567890 (-10¹² minus its ID; real channel IDs have 10 digits, so
+// that reads as -100 and the ID). Basic groups' IDs are below 10¹², so the two never meet.
+
+const tgChannelBase = 1_000_000_000_000
 
 func tgUserChat(id int64) string    { return "tg:" + strconv.FormatInt(id, 10) }
-func tgGroupChat(id int64) string   { return "tg:-" + strconv.FormatInt(id, 10) }
-func tgChannelChat(id int64) string { return "tg:-100" + strconv.FormatInt(id, 10) }
+func tgGroupChat(id int64) string   { return "tg:" + strconv.FormatInt(-id, 10) }
+func tgChannelChat(id int64) string { return "tg:" + strconv.FormatInt(tgChannelPeer(id), 10) }
 
-// tgChannelPeer is a channel's Bot API ID as a number (-100 followed by its ID), the key of its access hash.
-func tgChannelPeer(id int64) int64 { return -1_000_000_000_000 - id }
+// tgChannelPeer is a channel's Bot API ID as a number, the key of its access hash.
+func tgChannelPeer(id int64) int64 { return -tgChannelBase - id }
 
 func tgPeerChat(p tg.PeerClass) string {
 	switch p := p.(type) {

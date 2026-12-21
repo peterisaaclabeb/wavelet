@@ -34,7 +34,7 @@ func (f *fakeTGRPC) ChannelsGetMessages(ctx context.Context, req *tg.ChannelsGet
 }
 
 func TestTelegramNormalizeChat(t *testing.T) {
-	for in, want := range map[string]string{"tg:123": "tg:123", "TG: -100789": "tg:-100789", " tg:-456 ": "tg:-456"} {
+	for in, want := range map[string]string{"tg:123": "tg:123", "TG: -1000000000789": "tg:-1000000000789", " tg:-456 ": "tg:-456"} {
 		if net, chat, err := normalizeChat(in); err != nil || net != netTelegram || chat != want {
 			t.Errorf("%q: %s %s %v", in, net, chat, err)
 		}
@@ -51,7 +51,7 @@ func TestTelegramNormalizeChat(t *testing.T) {
 
 func TestTelegramSend(t *testing.T) {
 	c := newTestConnector(t)
-	c.sendAllow = set("tg:100, tg:-456, tg:-100789, tg:42")
+	c.sendAllow = set("tg:100, tg:-456, tg:-1000000000789, tg:42")
 	a := linkedTG(t, c)
 	a.connected.Store(true)
 	f := &fakeTGRPC{}
@@ -84,7 +84,7 @@ func TestTelegramSend(t *testing.T) {
 		t.Fatalf("group peer: %T", f.sent[1].Peer)
 	}
 	_ = c.store.SetTGAccessHash(ctx, a.Name(), tgChannelPeer(789), 55)
-	if m, err := c.Send(ctx, a.Name(), "tg:-100789", "hello club"); err != nil || m.ID != "900" {
+	if m, err := c.Send(ctx, a.Name(), "tg:-1000000000789", "hello club"); err != nil || m.ID != "900" {
 		t.Fatalf("channel: %+v %v", m, err)
 	}
 	if _, err := c.Send(ctx, "", "tg:42", "note to self"); err != nil {
@@ -145,5 +145,31 @@ func TestTelegramDownload(t *testing.T) {
 		Message: &tg.Message{ID: 6, PeerID: &tg.PeerUser{UserID: 100}, Date: 1, Message: "text"}}}})
 	if _, err := c.Download(ctx, a.Name(), "tg:100", "6"); !errors.Is(err, errNoMedia) {
 		t.Fatalf("text download: %v", err)
+	}
+}
+
+// A basic group whose ID starts with 100 is not a channel (it was read as channel 1234 before).
+func TestTelegramChatIDs(t *testing.T) {
+	for _, tc := range []struct {
+		chat string
+		peer tg.PeerClass
+	}{
+		{"tg:42", &tg.PeerUser{UserID: 42}},
+		{"tg:-456", &tg.PeerChat{ChatID: 456}},
+		{"tg:-1001234", &tg.PeerChat{ChatID: 1001234}},
+		{"tg:-999999999999", &tg.PeerChat{ChatID: 999999999999}},
+		{"tg:-1001234567890", &tg.PeerChannel{ChannelID: 1234567890}},
+		{"tg:-1000000000789", &tg.PeerChannel{ChannelID: 789}},
+	} {
+		p, err := tgChatPeer(tc.chat)
+		if err != nil || p.String() != tc.peer.String() {
+			t.Errorf("tgChatPeer(%q) = %v, %v; want %v", tc.chat, p, err, tc.peer)
+		}
+		if back := tgPeerChat(p); back != tc.chat {
+			t.Errorf("%q went round to %q", tc.chat, back)
+		}
+	}
+	if _, err := tgChatPeer("tg:abc"); err == nil {
+		t.Error("tg:abc accepted")
 	}
 }

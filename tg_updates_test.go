@@ -100,11 +100,11 @@ func TestTelegramUpdates(t *testing.T) {
 			Date: date, Media: &tg.MessageMediaDocument{Document: &tg.Document{MimeType: "video/webm",
 				Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeSticker{}, &tg.DocumentAttributeVideo{}}}}}},
 	)
-	if m := tgMsg(t, c, "tg:-100789", "1"); m == nil || m.Kind != "voice" || m.MediaType != "audio" || m.FileName != "v.ogg" || m.FileLength != 1234 ||
+	if m := tgMsg(t, c, "tg:-1000000000789", "1"); m == nil || m.Kind != "voice" || m.MediaType != "audio" || m.FileName != "v.ogg" || m.FileLength != 1234 ||
 		m.Mimetype != "audio/ogg" {
 		t.Fatalf("voice: %+v", m)
 	}
-	if m := tgMsg(t, c, "tg:-100789", "2"); m == nil || m.Kind != "sticker" {
+	if m := tgMsg(t, c, "tg:-1000000000789", "2"); m == nil || m.Kind != "sticker" {
 		t.Fatalf("sticker: %+v", m)
 	}
 
@@ -113,12 +113,12 @@ func TestTelegramUpdates(t *testing.T) {
 		Date: date, Message: "headline", PostAuthor: "Editor"}}
 	handle(post, &tg.UpdateNewMessage{Message: &tg.MessageService{ID: 4, PeerID: &tg.PeerChat{ChatID: 456}, Date: date,
 		Action: &tg.MessageActionChatAddUser{Users: []int64{100}}}})
-	if tgMsg(t, c, "tg:-100555", "1") != nil || tgMsg(t, c, "tg:-456", "4") != nil {
+	if tgMsg(t, c, "tg:-1000000000555", "1") != nil || tgMsg(t, c, "tg:-456", "4") != nil {
 		t.Fatal("kept a channel post or a service message")
 	}
 	c.tgChannels = true
 	handle(post)
-	if m := tgMsg(t, c, "tg:-100555", "1"); m == nil || m.Sender != "tg:-100555" || m.SenderName != "Editor" {
+	if m := tgMsg(t, c, "tg:-1000000000555", "1"); m == nil || m.Sender != "tg:-1000000000555" || m.SenderName != "Editor" {
 		t.Fatalf("channel post: %+v", m)
 	}
 
@@ -132,19 +132,19 @@ func TestTelegramUpdates(t *testing.T) {
 	if m := tgMsg(t, c, "tg:100", "1"); !m.Edited || m.Text != "hi there" {
 		t.Fatalf("edit: %+v", m)
 	}
-	if m := tgMsg(t, c, "tg:-100789", "9"); m == nil || m.Text != "new to us" {
+	if m := tgMsg(t, c, "tg:-1000000000789", "9"); m == nil || m.Text != "new to us" {
 		t.Fatalf("edit of an unseen message: %+v", m)
 	}
 
 	// Deletes: by ID alone in private chats and basic groups (not touching the supergroup's message 1), and by chat
 	// in supergroups.
 	handle(&tg.UpdateDeleteMessages{Messages: []int{1, 3}})
-	if !tgMsg(t, c, "tg:100", "1").Deleted || !tgMsg(t, c, "tg:-456", "3").Deleted || tgMsg(t, c, "tg:-100789", "1").Deleted ||
+	if !tgMsg(t, c, "tg:100", "1").Deleted || !tgMsg(t, c, "tg:-456", "3").Deleted || tgMsg(t, c, "tg:-1000000000789", "1").Deleted ||
 		tgMsg(t, c, "tg:100", "2").Deleted {
 		t.Fatal("private delete went wrong")
 	}
 	handle(&tg.UpdateDeleteChannelMessages{ChannelID: 789, Messages: []int{2}})
-	if !tgMsg(t, c, "tg:-100789", "2").Deleted || tgMsg(t, c, "tg:-100789", "1").Deleted {
+	if !tgMsg(t, c, "tg:-1000000000789", "2").Deleted || tgMsg(t, c, "tg:-1000000000789", "1").Deleted {
 		t.Fatal("channel delete went wrong")
 	}
 
@@ -195,7 +195,7 @@ func TestTelegramStateStorage(t *testing.T) {
 	if n != 1 {
 		t.Fatal("ForEachChannels missed the channel")
 	}
-	// Channels' hashes are kept under their Bot API ID (-100789), users' under their own.
+	// Channels' hashes are kept under their Bot API ID (-1000000000789), users' under their own.
 	if h, ok, _ := c.store.TGAccessHash(ctx, a.Name(), -1000000000789); !ok || h != -5 {
 		t.Fatalf("channel hash %d %v", h, ok)
 	}

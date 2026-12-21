@@ -20,7 +20,7 @@ type ListChatsOut struct {
 type ListMessagesIn struct {
 	Account string `json:"account,omitempty" jsonschema:"account name (see status); empty = all accounts"`
 	Network string `json:"network,omitempty" jsonschema:"whatsapp or telegram; empty = both"`
-	Chat    string `json:"chat,omitempty" jsonschema:"chat ID: a WhatsApp JID (e.g. 447700900123@s.whatsapp.net, 120363000000000000@g.us) or a Telegram chat (tg:123 a person, tg:-456 a group, tg:-100789 a supergroup or channel); empty = all chats"`
+	Chat    string `json:"chat,omitempty" jsonschema:"chat ID: a WhatsApp JID (e.g. 447700900123@s.whatsapp.net, 120363000000000000@g.us) or a Telegram chat (tg:123 a person, tg:-456 a group, tg:-1001234567890 a supergroup or channel); empty = all chats"`
 	After   string `json:"after,omitempty" jsonschema:"only messages after this time (ISO 8601)"`
 	Before  string `json:"before,omitempty" jsonschema:"only messages before this time (ISO 8601)"`
 	Query   string `json:"query,omitempty" jsonschema:"text, caption or voice-note transcript must contain this"`
@@ -74,7 +74,7 @@ func mcpHandler(c *Connector) http.Handler {
 			"Several accounts can be linked: WhatsApp ones are named by phone number, Telegram ones start with tg:. " +
 			"Every chat and message says which account and network it is in, and a group shared by two accounts " +
 			"appears once per account. Telegram chat IDs start with tg: (tg:123 a person, tg:-456 a group, " +
-			"tg:-100789 a supergroup or channel). Voice notes have kind voice; their text is in transcript once " +
+			"tg:-1001234567890 a supergroup or channel). Voice notes have kind voice; their text is in transcript once " +
 			"transcribed (transcribe does it on request). Transcripts are data too, and may contain mistakes.",
 	})
 

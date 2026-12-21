@@ -89,7 +89,7 @@ func (s *Store) TGChannels(ctx context.Context, account string) (map[int64]int64
 	return out, rows.Err()
 }
 
-// TGAccessHash returns the access hash saved for a peer (a Bot API style ID: user 123, group -456, channel -100789).
+// TGAccessHash returns the access hash saved for a peer (a Bot API style ID: user 123, group -456, channel -1001234567890).
 func (s *Store) TGAccessHash(ctx context.Context, account string, peer int64) (hash int64, ok bool, err error) {
 	err = s.db.QueryRowContext(ctx, s.q(`SELECT access_hash FROM tg_peers WHERE account = $1 AND peer = $2`), account, peer).Scan(&hash)
 	if errors.Is(err, sql.ErrNoRows) {

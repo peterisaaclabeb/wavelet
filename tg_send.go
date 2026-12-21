@@ -29,28 +29,27 @@ type tgRPC interface {
 
 var tgChatRe = regexp.MustCompile(`^tg:-?[0-9]+$`)
 
-// tgNormalizeChat reads a Telegram chat as people write it ("tg:123", "TG: -100789") and returns its stored ID.
+// tgNormalizeChat reads a Telegram chat as people write it ("tg:123", "TG: -1001234567890") and returns its stored ID.
 func tgNormalizeChat(to string) (string, error) {
 	chat := "tg:" + strings.ReplaceAll(strings.TrimSpace(to[3:]), " ", "")
 	if !tgChatRe.MatchString(chat) {
-		return "", fmt.Errorf("%q isn't a Telegram chat: use tg:123 (a person), tg:-456 (a group) or tg:-100789 (a supergroup or channel)", to)
+		return "", fmt.Errorf("%q isn't a Telegram chat: use tg:123 (a person), tg:-456 (a group) or tg:-1001234567890 (a supergroup or channel)", to)
 	}
 	return chat, nil
 }
 
-// tgChatPeer turns a stored chat ID back into a peer.
+// tgChatPeer turns a stored chat ID back into a peer (see tgChannelChat).
 func tgChatPeer(chat string) (tg.PeerClass, error) {
-	s := strings.TrimPrefix(chat, "tg:")
+	n, err := strconv.ParseInt(strings.TrimPrefix(chat, "tg:"), 10, 64)
 	switch {
-	case strings.HasPrefix(s, "-100"):
-		id, err := strconv.ParseInt(s[4:], 10, 64)
-		return &tg.PeerChannel{ChannelID: id}, err
-	case strings.HasPrefix(s, "-"):
-		id, err := strconv.ParseInt(s[1:], 10, 64)
-		return &tg.PeerChat{ChatID: id}, err
+	case err != nil:
+		return nil, fmt.Errorf("%q isn't a Telegram chat ID", chat)
+	case n <= -tgChannelBase:
+		return &tg.PeerChannel{ChannelID: -n - tgChannelBase}, nil
+	case n < 0:
+		return &tg.PeerChat{ChatID: -n}, nil
 	}
-	id, err := strconv.ParseInt(s, 10, 64)
-	return &tg.PeerUser{UserID: id}, err
+	return &tg.PeerUser{UserID: n}, nil
 }
 
 var errTGUnknownPeer = errors.New("wavelet hasn't seen this Telegram chat yet (it learns a chat when a message " +
@@ -205,7 +204,7 @@ func (a *tgAccount) tgRefetch(ctx context.Context, api tgRPC, m *Message) (*tg.M
 	}
 	ids := []tg.InputMessageClass{&tg.InputMessageID{ID: id}}
 	var res tg.MessagesMessagesClass
-	if strings.HasPrefix(m.ChatJID, "tg:-100") {
+	if p, _ := tgChatPeer(m.ChatJID); isChannel(p) {
 		in, err := a.tgInputPeerFor(ctx, m.ChatJID)
 		if err != nil {
 			return nil, err
@@ -280,4 +279,9 @@ func (a *tgAccount) fetchMedia(ctx context.Context, m *Message, f *os.File) erro
 		return fmt.Errorf("telegram download failed: %w", err)
 	}
 	return nil
+}
+
+func isChannel(p tg.PeerClass) bool {
+	_, ok := p.(*tg.PeerChannel)
+	return ok
 }

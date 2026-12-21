@@ -320,7 +320,7 @@ Sending works as for WhatsApp, to the `tg:` chats you list in `SEND_ALLOW`, once
 arrived in it, or it was in the history it fetched). See [the design](docs/design/telegram.md) for how it works.
 
 Chats are named like the Bot API's IDs, with a `tg:` prefix: `tg:123` (a person), `tg:-456` (a basic group),
-`tg:-100789` (a supergroup or channel). Posts in broadcast channels are left out unless `TELEGRAM_CHANNELS=true`.
+`tg:-1001234567890` (a supergroup or channel). Posts in broadcast channels are left out unless `TELEGRAM_CHANNELS=true`.
 
 1. Get your own API ID and hash at [my.telegram.org](https://my.telegram.org), under *API development tools*.
    Telegram doesn't allow apps to share them, so every install needs its own.

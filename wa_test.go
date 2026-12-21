@@ -436,7 +436,7 @@ func TestAccountsAPI(t *testing.T) {
 }
 
 func TestNetworkOf(t *testing.T) {
-	if networkOf("tg:447700900456") != netTelegram || networkOf("tg:-100789") != netTelegram ||
+	if networkOf("tg:447700900456") != netTelegram || networkOf("tg:-1000000000789") != netTelegram ||
 		networkOf("447700900456") != netWhatsApp || networkOf("123@g.us") != netWhatsApp {
 		t.Fatal("networkOf")
 	}

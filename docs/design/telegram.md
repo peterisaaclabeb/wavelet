@@ -60,7 +60,7 @@ Bot API numbering with a `tg:` prefix:
 |---|---|
 | Private chat with user 123 | `tg:123` |
 | Basic group 456 | `tg:-456` |
-| Supergroup or channel 789 | `tg:-100789` |
+| Supergroup or channel 1234567890 | `tg:-1001234567890` (−10¹² − ID) |
 
 The two networks' IDs can never be equal, and a Telegram ID can be written into `SEND_ALLOW` exactly
 as it's shown.
