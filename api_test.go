@@ -184,8 +184,8 @@ func TestAPIRoutes(t *testing.T) {
 		if code != 200 || !f.wa.unlinked || len(c.Accounts()) != 1 {
 			t.Errorf("unlink: status %d, unlinked %v, %d accounts left", code, f.wa.unlinked, len(c.Accounts()))
 		}
-		if code, raw := f.call(t, "GET", "/api/messages?account=447700900111", ""); code != 200 || items(raw) != 2 {
-			t.Errorf("after unlinking, its messages: status %d, %s, want both kept", code, raw)
+		if code, raw := f.call(t, "GET", "/api/messages?account=447700900111", ""); code != 200 || items(raw) != 5 {
+			t.Errorf("after unlinking, its messages: status %d, %s, want all 5 kept (2 received, 3 sent)", code, raw)
 		}
 	})
 }

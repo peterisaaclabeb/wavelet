@@ -29,7 +29,8 @@ type Account interface {
 	Status() AccountStatus
 	Relink(ctx context.Context) error
 
-	// send sends text to chat (already checked against SEND_ALLOW) and returns the stored message.
+	// send sends text to chat (already checked against SEND_ALLOW) and returns the message it became (the connector
+	// stores it).
 	send(ctx context.Context, chat, text string) (*Message, error)
 	// fetchMedia writes the media of m (a message with a media type) to f.
 	fetchMedia(ctx context.Context, m *Message, f *os.File) error
@@ -208,7 +209,12 @@ func (c *Connector) Send(ctx context.Context, account, to, text string) (*Messag
 	if !a.Connected() {
 		return nil, fmt.Errorf("account %s is not connected to %s", a.Name(), networkLabel(network))
 	}
-	return a.send(ctx, chat, text)
+	m, err := a.send(ctx, chat, text)
+	if err != nil {
+		return nil, err
+	}
+	c.sent(ctx, c.logger().Sub(a.Name()), m)
+	return m, nil
 }
 
 // ---------- media ----------

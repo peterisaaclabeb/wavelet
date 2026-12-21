@@ -338,22 +338,11 @@ func (a *waAccount) saveEvent(ctx context.Context, e *events.Message, live bool)
 	if ci := p.ctxInfo; ci != nil {
 		msg.QuotedID, msg.Forwarded = ci.GetStanzaID(), ci.GetIsForwarded()
 	}
-	if err := a.store.SaveMessage(ctx, msg); err != nil {
-		a.log.Errorf("Saving message %s in %s failed: %v", msg.ID, msg.ChatJID, err)
-		return false
-	}
-	isGroup := chat.Server == types.GroupServer
 	name := ""
 	if live && a.store.ChatName(ctx, account, chat.String()) == "" { // history sync brings names itself; don't ask per message
 		name = a.lookupName(ctx, chat, e.Info.PushName, e.Info.IsFromMe)
 	}
-	_ = a.store.UpsertChat(ctx, account, chat.String(), name, isGroup, e.Info.Timestamp)
-	if live {
-		a.log.Infof("%s %s in %s", e.Info.Timestamp.Format("15:04:05"), p.kind, chat)
-		a.log.Debugf("  %s from %s: %q", msg.ID, msg.Sender, short(p.text))
-		a.afterLive(msg)
-	}
-	return true
+	return a.received(ctx, a.log, msg, name, live)
 }
 
 // canonicalChat files direct chats under the phone-number JID (…@s.whatsapp.net) even when WhatsApp addresses them
@@ -448,14 +437,8 @@ func (a *waAccount) send(ctx context.Context, chat, text string) (*Message, erro
 		return nil, err
 	}
 	raw, _ := proto.Marshal(wm)
-	msg := &Message{Account: a.Name(), ChatJID: jid.String(), ID: resp.ID, Sender: cl.Store.ID.ToNonAD().String(), FromMe: true,
-		Timestamp: resp.Timestamp, Kind: "text", Text: text, Raw: raw}
-	if err := a.store.SaveMessage(ctx, msg); err != nil {
-		a.log.Warnf("Sent, but saving it failed: %v", err)
-	}
-	_ = a.store.UpsertChat(ctx, a.Name(), jid.String(), "", jid.Server == types.GroupServer, resp.Timestamp)
-	a.log.Infof("Sent %s to %s", resp.ID, jid)
-	return msg, nil
+	return &Message{Account: a.Name(), Network: netWhatsApp, ChatJID: jid.String(), ID: resp.ID, Sender: cl.Store.ID.ToNonAD().String(),
+		FromMe: true, Timestamp: resp.Timestamp, Kind: "text", Text: text, Raw: raw}, nil
 }
 
 // ---------- linking ----------

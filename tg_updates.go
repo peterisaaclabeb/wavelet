@@ -212,7 +212,7 @@ func (a *tgAccount) saveTG(ctx context.Context, e tg.Entities, mc tg.MessageClas
 	if msg == nil {
 		return nil
 	}
-	name, group, broadcast := tgChatInfo(e, msg)
+	name, _, broadcast := tgChatInfo(e, msg)
 	if broadcast && !a.tgChannels {
 		return nil
 	}
@@ -220,14 +220,7 @@ func (a *tgAccount) saveTG(ctx context.Context, e tg.Entities, mc tg.MessageClas
 	if !ok {
 		return nil
 	}
-	if err := a.store.SaveMessage(ctx, m); err != nil {
-		a.lg().Errorf("Saving message %s in %s failed: %v", m.ID, m.ChatJID, err)
-		return nil // a failed row must not stop the updates
-	}
-	_ = a.store.UpsertChat(ctx, m.Account, m.ChatJID, name, group, m.Timestamp)
-	a.lg().Infof("%s %s in %s", m.Timestamp.Local().Format("15:04:05"), m.Kind, m.ChatJID)
-	a.lg().Debugf("  %s from %s: %q", m.ID, m.Sender, short(m.Text))
-	a.afterLive(m)
+	a.received(ctx, a.lg(), m, name, true) // a failed row must not stop the updates
 	return nil
 }
 

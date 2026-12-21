@@ -146,16 +146,8 @@ func (a *tgAccount) send(ctx context.Context, chat, text string) (*Message, erro
 	if id == 0 {
 		return nil, errors.New("sent, but Telegram didn't say which message it became")
 	}
-	msg := &Message{Account: a.Name(), ChatJID: chat, ID: strconv.Itoa(id), Sender: tgUserChat(a.self.Load()), FromMe: true,
-		Timestamp: time.Unix(date, 0).UTC(), Kind: "text", Text: text}
-	if err := a.store.SaveMessage(ctx, msg); err != nil {
-		a.lg().Warnf("Sent, but saving it failed: %v", err)
-	}
-	p, _ := tgChatPeer(chat)
-	_, isUser := p.(*tg.PeerUser)
-	_ = a.store.UpsertChat(ctx, a.Name(), chat, "", !isUser, msg.Timestamp)
-	a.lg().Infof("Sent %s to %s", msg.ID, chat)
-	return msg, nil
+	return &Message{Account: a.Name(), Network: netTelegram, ChatJID: chat, ID: strconv.Itoa(id), Sender: tgUserChat(a.self.Load()),
+		FromMe: true, Timestamp: time.Unix(date, 0).UTC(), Kind: "text", Text: text}, nil
 }
 
 func tgSentID(us []tg.UpdateClass, rid int64) int {
