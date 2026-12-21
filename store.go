@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -492,16 +493,27 @@ func scanMessages(rows *sql.Rows) ([]Message, error) {
 	return out, rows.Err()
 }
 
-// GetMessage finds a message by id; chat and account narrow it down when given ("" = any).
+// errAmbiguous: an ID given without enough of its chat and account matches different messages.
+var errAmbiguous = errors.New("several messages have this ID: say which chat (and, for Telegram, which account)")
+
+// GetMessage finds a message by id; chat and account narrow it down when given ("" = any). Copies of one WhatsApp
+// message in several accounts are the same message (a copy with downloaded media comes first); anything else that
+// matches more than one message is errAmbiguous, so a caller never gets another chat's message by mistake.
 func (s *Store) GetMessage(ctx context.Context, account, chat, id string) (*Message, error) {
 	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+selectCols+` FROM wa_messages
-		WHERE id = $1 AND ($2 = '' OR chat_jid = $2) AND ($3 = '' OR account = $3) LIMIT 1`), id, chat, account)
+		WHERE id = $1 AND ($2 = '' OR chat_jid = $2) AND ($3 = '' OR account = $3)
+		ORDER BY CASE WHEN media_path <> '' THEN 0 ELSE 1 END, account LIMIT 50`), id, chat, account)
 	if err != nil {
 		return nil, err
 	}
 	ms, err := scanMessages(rows)
 	if err != nil || len(ms) == 0 {
 		return nil, err
+	}
+	for _, m := range ms[1:] {
+		if m.ChatJID != ms[0].ChatJID || m.Network != ms[0].Network || m.Network != netWhatsApp {
+			return nil, errAmbiguous
+		}
 	}
 	return &ms[0], nil
 }

@@ -32,13 +32,13 @@ type ListMessagesOut struct {
 }
 
 type DownloadIn struct {
-	Account string   `json:"account,omitempty" jsonschema:"account the message is in (optional)"`
-	Chat    string   `json:"chat,omitempty" jsonschema:"chat ID (optional when the message id is unique; Telegram ids repeat across chats, so give it there)"`
+	Account string   `json:"account,omitempty" jsonschema:"account the message is in (needed for Telegram when several Telegram accounts share the chat)"`
+	Chat    string   `json:"chat,omitempty" jsonschema:"chat ID (give it: Telegram message ids repeat across chats, and an id that matches several messages is an error)"`
 	IDs     []string `json:"ids" jsonschema:"message ids whose photo, video, audio or document to download"`
 }
 type TranscribeIn struct {
-	Account string   `json:"account,omitempty" jsonschema:"account the message is in (optional)"`
-	Chat    string   `json:"chat,omitempty" jsonschema:"chat ID (optional when the message id is unique; Telegram ids repeat across chats, so give it there)"`
+	Account string   `json:"account,omitempty" jsonschema:"account the message is in (needed for Telegram when several Telegram accounts share the chat)"`
+	Chat    string   `json:"chat,omitempty" jsonschema:"chat ID (give it: Telegram message ids repeat across chats, and an id that matches several messages is an error)"`
 	IDs     []string `json:"ids" jsonschema:"message ids of voice notes or audio files"`
 }
 type TranscribeItem struct {

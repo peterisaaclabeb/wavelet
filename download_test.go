@@ -253,6 +253,16 @@ func TestMediaAndTranscriptsPerAccount(t *testing.T) {
 			t.Errorf("the WhatsApp group photo was fetched %d times, want once for both accounts", n)
 		}
 
+		// An ID alone, or a Telegram chat without its account, is several messages: an error, never a guess.
+		for _, q := range [][2]string{{"", ""}, {"", "tg:100"}} {
+			if _, err := c.download(ctx, q[0], q[1], "5"); !errors.Is(err, errAmbiguous) {
+				t.Errorf("download(account %q, chat %q, 5): err %v, want errAmbiguous", q[0], q[1], err)
+			}
+		}
+		if m, err := c.store.GetMessage(ctx, "", "120363000000000001@g.us", "5"); err != nil || m.MediaPath == "" {
+			t.Errorf("the WhatsApp group message by chat alone: %+v, %v; want a copy with its media", m, err)
+		}
+
 		if err := c.store.SetTranscript(ctx, tgA.name, "tg:100", "5", "A's words"); err != nil {
 			t.Fatal(err)
 		}
