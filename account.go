@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"os"
 	"path/filepath"
@@ -301,26 +302,51 @@ func (c *Connector) download(ctx context.Context, account, chat, id string) (str
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return "", err
 	}
-	// Stream to a temp file and rename, so large files don't sit in memory and a half-written file never appears.
-	tmp, err := os.CreateTemp(filepath.Dir(full), ".download-*")
+	// Stream to a temp file, so large files don't sit in memory. It is in the system temp folder, not the media
+	// folder: WhatsApp's download truncates the file and reads it back, which a Docker Desktop bind mount of a
+	// Windows folder serves stale (every check then fails with "invalid media hmac").
+	tmp, err := os.CreateTemp("", "wavelet-download-*")
 	if err != nil {
 		return "", err
 	}
+	defer os.Remove(tmp.Name())
 	err = a.fetchMedia(ctx, m, tmp)
+	if err == nil {
+		err = copyInto(tmp, full)
+	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), full)
-	}
 	if err != nil {
-		os.Remove(tmp.Name())
 		return "", err
 	}
 	if err := c.store.SetMediaPath(ctx, m.ChatJID, m.ID, rel); err != nil {
 		return "", err
 	}
 	return rel, nil
+}
+
+// copyInto copies src (from its start) to path through a temp file and a rename, so a half-written file never
+// appears there.
+func copyInto(src *os.File, path string) error {
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	dst, err := os.CreateTemp(filepath.Dir(path), ".download-*")
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(dst, src)
+	if cerr := dst.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(dst.Name(), path)
+	}
+	if err != nil {
+		os.Remove(dst.Name())
+	}
+	return err
 }
 
 // downloader picks an account to fetch media with: the one that received the message if it is connected,

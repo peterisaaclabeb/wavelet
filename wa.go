@@ -416,10 +416,24 @@ func (a *waAccount) fetchMedia(ctx context.Context, m *Message, f *os.File) erro
 	if p.media == nil {
 		return errNoMedia
 	}
-	if err := a.client().DownloadToFile(ctx, p.media, f); err != nil {
-		return fmt.Errorf("download failed (WhatsApp may have deleted old media): %w", err)
+	return describeDownloadError(a.client().DownloadToFile(ctx, p.media, f))
+}
+
+// describeDownloadError says what a failed WhatsApp download means. Only 403/404/410 mean WhatsApp no longer has
+// the file; a file that doesn't verify points at our own storage (it once meant a Docker Desktop bind mount serving
+// stale reads, see Connector.download), so it must not be reported as "deleted".
+func describeDownloadError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith403), errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404),
+		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410):
+		return fmt.Errorf("download failed: WhatsApp no longer has this file (old media is deleted from its servers): %w", err)
+	case errors.Is(err, whatsmeow.ErrInvalidMediaHMAC), errors.Is(err, whatsmeow.ErrInvalidMediaSHA256),
+		errors.Is(err, whatsmeow.ErrInvalidMediaEncSHA256):
+		return fmt.Errorf("download failed: the file didn't verify (check the temp folder's storage): %w", err)
 	}
-	return nil
+	return fmt.Errorf("download failed: %w", err)
 }
 
 func (a *waAccount) send(ctx context.Context, chat, text string) (*Message, error) {
