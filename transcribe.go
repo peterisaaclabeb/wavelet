@@ -15,7 +15,7 @@ import (
 // arrives. Both run in the background, a few at a time (see startWorkers).
 
 var (
-	errTranscribeOff = errors.New("transcription is off: set TRANSCRIBE_URL (see the README)")
+	errTranscribeOff = mark(errors.New("transcription is off: set TRANSCRIBE_URL (see the README)"), errOff)
 	errNotAudio      = errors.New("this message is not a voice note or audio file")
 )
 
@@ -27,7 +27,7 @@ func (c *Connector) Transcribe(ctx context.Context, account, chat, id string) (s
 		return "", err
 	}
 	if m == nil {
-		return "", fmt.Errorf("message %s not found", id)
+		return "", mark(fmt.Errorf("message %s not found", id), errNotFound)
 	}
 	if m.Transcript != "" {
 		return m.Transcript, nil

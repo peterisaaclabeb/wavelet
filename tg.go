@@ -31,8 +31,8 @@ const tgNewKey = "tg:new"
 const tgLoginTimeout = 10 * time.Minute
 
 var (
-	errTelegramOff = errors.New("telegram is switched off: set TELEGRAM_API_ID and TELEGRAM_API_HASH " +
-		"(from my.telegram.org, under API development tools) and restart")
+	errTelegramOff = mark(errors.New("telegram is switched off: set TELEGRAM_API_ID and TELEGRAM_API_HASH "+
+		"(from my.telegram.org, under API development tools) and restart"), errOff)
 
 	// What a login can run into. The gotd adapter turns Telegram's errors into these, so the login steps can be
 	// tested without Telegram.
@@ -97,7 +97,7 @@ func (n tgClient) rpc() tgRPC {
 func (n tgClient) download(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error {
 	cl := n.a.api.Load()
 	if cl == nil {
-		return errors.New("not connected to Telegram")
+		return mark(errors.New("not connected to Telegram"), errNotConnected)
 	}
 	_, err := cl.Download(loc).Stream(ctx, w)
 	return err
@@ -195,7 +195,7 @@ func (c *Connector) LinkTelegram(phone string) (Account, error) {
 	for _, x := range c.Accounts() {
 		if x.Name() == key {
 			if x.Linked() {
-				return nil, fmt.Errorf("%s is already linked", key)
+				return nil, mark(fmt.Errorf("%s is already linked", key), errConflict)
 			}
 			a, _ = x.(*tgAccount)
 		}
@@ -234,7 +234,7 @@ func (a *tgAccount) Relink(ctx context.Context) error {
 	if a.Linked() {
 		cl := a.api.Load()
 		if cl == nil {
-			return errors.New("not connected to Telegram right now; try again in a moment")
+			return mark(errors.New("not connected to Telegram right now; try again in a moment"), errNotConnected)
 		}
 		if _, err := cl.API().AuthLogOut(ctx); err != nil {
 			return fmt.Errorf("logging out of Telegram: %w", err)

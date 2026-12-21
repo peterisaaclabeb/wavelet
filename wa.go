@@ -417,7 +417,7 @@ func describeDownloadError(err error) error {
 		return nil
 	case errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith403), errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404),
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410):
-		return fmt.Errorf("download failed: WhatsApp no longer has this file (old media is deleted from its servers): %w", err)
+		return mark(fmt.Errorf("download failed: WhatsApp no longer has this file (old media is deleted from its servers): %w", err), errNotFound)
 	case errors.Is(err, whatsmeow.ErrInvalidMediaHMAC), errors.Is(err, whatsmeow.ErrInvalidMediaSHA256),
 		errors.Is(err, whatsmeow.ErrInvalidMediaEncSHA256):
 		return fmt.Errorf("download failed: the file didn't verify (check the temp folder's storage): %w", err)
@@ -461,7 +461,7 @@ func (c *Connector) Link(phone string) (Account, error) {
 	for _, x := range c.Accounts() {
 		if x.Name() == key {
 			if x.Linked() {
-				return nil, fmt.Errorf("%s is already linked (use relink to link it again)", key)
+				return nil, mark(fmt.Errorf("%s is already linked (use relink to link it again)", key), errConflict)
 			}
 			a, _ = x.(*waAccount)
 			break

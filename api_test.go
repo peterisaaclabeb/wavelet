@@ -138,15 +138,15 @@ func TestAPIRoutes(t *testing.T) {
 			{"POST", "/api/download", `{"chat":"447700900222@s.whatsapp.net","id":"W2"}`, 200, []string{`"success":true`, `W2.jpg`}, -1},
 			{"POST", "/api/download", `{"chat_jid":"447700900222@s.whatsapp.net","message_id":"W2"}`, 200, []string{`"success":true`}, -1},
 			{"POST", "/api/download", `{"chat":"447700900222@s.whatsapp.net","id":"W1"}`, 400, []string{`"success":false`, `no downloadable media`}, -1},
-			{"POST", "/api/download", `{"chat":"447700900222@s.whatsapp.net","id":"NOPE"}`, 400, []string{`"success":false`, `not found`}, -1},
-			{"POST", "/api/transcribe", `{"chat":"tg:500","id":"7"}`, 400, []string{`"success":false`}, -1},
+			{"POST", "/api/download", `{"chat":"447700900222@s.whatsapp.net","id":"NOPE"}`, 404, []string{`"success":false`, `not found`}, -1},
+			{"POST", "/api/transcribe", `{"chat":"tg:500","id":"7"}`, 501, []string{`"success":false`, `TRANSCRIBE_URL`}, -1},
 
 			{"POST", "/api/send", `{"to":"+447700900222","text":"hi"}`, 200, []string{`"success":true`, `"account":"447700900111"`}, -1},
 			{"POST", "/api/send", `{"to":"+44 7700 900-222","text":"spaced"}`, 200, []string{`"success":true`}, -1},
 			{"POST", "/api/send", `{"to":"call me","text":"x"}`, 400, []string{`not a phone number`}, -1},
 			{"POST", "/api/send", `{"recipient":"447700900222","message":"old names"}`, 200, []string{`"success":true`}, -1},
 			{"POST", "/api/send", `{"to":"tg:500","text":"hi"}`, 200, []string{`"account":"tg:447700900333"`}, -1},
-			{"POST", "/api/send", `{"to":"447700900444","text":"hi"}`, 400, []string{`"success":false`}, -1},
+			{"POST", "/api/send", `{"to":"447700900444","text":"hi"}`, 403, []string{`"success":false`}, -1},
 			{"POST", "/api/send", `{"to":"447700900222","text":"  "}`, 400, []string{`empty message`}, -1},
 
 			{"POST", "/api/accounts/447700900111/relink", `{}`, 200, []string{`"ok":true`}, -1},

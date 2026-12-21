@@ -188,16 +188,16 @@ func TestHTTPAPI(t *testing.T) {
 		t.Fatalf("bad time accepted: %d", code)
 	}
 	var r map[string]any
-	if code := post("/api/send", `{"to":"201001234567","text":"x"}`, &r); code != 400 || r["success"] != false {
+	if code := post("/api/send", `{"to":"201001234567","text":"x"}`, &r); code != 403 || r["success"] != false {
 		t.Fatalf("send to unlisted chat: %d %v", code, r)
 	}
-	if code := post("/api/send", `{"recipient":"201001234567","message":"x"}`, &r); code != 400 {
+	if code := post("/api/send", `{"recipient":"201001234567","message":"x"}`, &r); code != 403 {
 		t.Fatalf("old field names: %d %v", code, r)
 	}
 	if code := post("/api/download", `{"chat":"120363000000000000@g.us","id":"M2"}`, &r); code != 400 || !strings.Contains(r["error"].(string), "no downloadable media") {
 		t.Fatalf("download of a text message: %d %v", code, r)
 	}
-	if code := post("/api/download", `{"chat_jid":"x","message_id":"nope"}`, &r); code != 400 || !strings.Contains(r["error"].(string), "not found") {
+	if code := post("/api/download", `{"chat_jid":"x","message_id":"nope"}`, &r); code != 404 || !strings.Contains(r["error"].(string), "not found") {
 		t.Fatalf("download of a missing message: %d %v", code, r)
 	}
 	if code := post("/api/send", `not json`, &r); code != 400 {

@@ -34,4 +34,10 @@ var (
 	errNotAllowed = core.ErrNotAllowed
 	errNoMedia    = core.ErrNoMedia
 	errAmbiguous  = core.ErrAmbiguous
+
+	errNotFound     = core.ErrNotFound
+	errNotConnected = core.ErrNotConnected
+	errOff          = core.ErrOff
+	errConflict     = core.ErrConflict
+	mark            = core.Mark
 )

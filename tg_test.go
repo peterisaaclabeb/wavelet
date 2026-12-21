@@ -235,7 +235,7 @@ func TestTelegramAccountsAPI(t *testing.T) {
 		_ = json.NewDecoder(resp.Body).Decode(&r)
 		return resp.StatusCode, r
 	}
-	if code, r := post("/api/accounts", `{"network":"telegram"}`); code != 400 || !strings.Contains(r["error"].(string), "TELEGRAM_API_ID") {
+	if code, r := post("/api/accounts", `{"network":"telegram"}`); code != 501 || !strings.Contains(r["error"].(string), "TELEGRAM_API_ID") {
 		t.Fatalf("Telegram off: %d %v", code, r)
 	}
 	if code, r := post("/api/accounts", `{"network":"signal"}`); code != 400 {

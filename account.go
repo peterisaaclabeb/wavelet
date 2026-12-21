@@ -117,7 +117,7 @@ func (c *Connector) Account(name string) (Account, error) {
 			return list[0], nil
 		}
 		if len(list) == 0 {
-			return nil, errors.New("no accounts yet: link one first")
+			return nil, mark(errors.New("no accounts yet: link one first"), errNoAccount)
 		}
 		names := make([]string, len(list))
 		for i, a := range list {
@@ -150,7 +150,7 @@ func (c *Connector) sendingAccount(name, network string) (Account, error) {
 	}
 	switch len(linked) {
 	case 0:
-		return nil, fmt.Errorf("not connected to %s (no linked account)", networkLabel(network))
+		return nil, mark(fmt.Errorf("not connected to %s (no linked account)", networkLabel(network)), errNotConnected)
 	case 1:
 		return linked[0], nil
 	}
@@ -207,7 +207,7 @@ func (c *Connector) Send(ctx context.Context, account, to, text string) (*Messag
 		return nil, err
 	}
 	if !a.Connected() {
-		return nil, fmt.Errorf("account %s is not connected to %s", a.Name(), networkLabel(network))
+		return nil, mark(fmt.Errorf("account %s is not connected to %s", a.Name(), networkLabel(network)), errNotConnected)
 	}
 	m, err := a.send(ctx, chat, text)
 	if err != nil {
@@ -237,7 +237,7 @@ func (c *Connector) download(ctx context.Context, account, chat, id string) (str
 		return "", err
 	}
 	if m == nil {
-		return "", fmt.Errorf("message %s not found", id)
+		return "", mark(fmt.Errorf("message %s not found", id), errNotFound)
 	}
 	rel, err, _ := c.downloads.Do(media.Key(m), func() (any, error) {
 		if rel := c.storedMedia(ctx, m); rel != "" {
@@ -280,7 +280,7 @@ func (c *Connector) fetchToMediaDir(ctx context.Context, m *Message) (string, er
 	}
 	a := c.downloader(m.Account)
 	if a == nil {
-		return "", fmt.Errorf("not connected to %s (no linked account is connected)", networkLabel(networkOf(m.Account)))
+		return "", mark(fmt.Errorf("not connected to %s (no linked account is connected)", networkLabel(networkOf(m.Account))), errNotConnected)
 	}
 	rel := media.RelPath(m)
 	if err := c.media.Save(rel, func(scratch *os.File) error { return a.fetchMedia(ctx, m, scratch) }); err != nil {

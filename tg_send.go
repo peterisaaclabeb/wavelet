@@ -108,7 +108,7 @@ func randomID() int64 {
 func (a *tgAccount) send(ctx context.Context, chat, text string) (*Message, error) {
 	api := a.rpc()
 	if api == nil {
-		return nil, errors.New("not connected to Telegram")
+		return nil, mark(errors.New("not connected to Telegram"), errNotConnected)
 	}
 	peer, err := a.tgInputPeerFor(ctx, chat)
 	if err != nil {
@@ -239,7 +239,7 @@ func (a *tgAccount) tgRefetch(ctx context.Context, api tgRPC, m *Message) (*tg.M
 			return msg, nil
 		}
 	}
-	return nil, errors.New("telegram no longer has this message")
+	return nil, mark(errors.New("telegram no longer has this message"), errNotFound)
 }
 
 func (a *tgAccount) download(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error {

@@ -42,6 +42,9 @@ First public release.
   the same chat. Telegram media now goes in `media/<account>/<chat>/`.
 - Fixed: the CLI printed an empty status for a wrong `API_TOKEN` (it now says so), and sending to a number written
   with spaces or dashes (`+44 7700 900-123`) was refused.
+- Fixed: the HTTP API answered 400 for most failures. It now says what went wrong by status: 404 (no such account,
+  message or file), 403 (not in `SEND_ALLOW`), 409 (already linked, or an ID that matches several messages), 501
+  (Telegram or transcription not set up), 503 (not connected right now).
 - HTTP API (`/api`), MCP server (`/mcp`) and the `wavelet` command line.
 - Installers for Linux, macOS and Windows (Docker with SQLite or PostgreSQL, or a native service).
 - Release binaries and a multi-arch Docker image on ghcr.io.
