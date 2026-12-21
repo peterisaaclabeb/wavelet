@@ -1,5 +1,6 @@
 # Wavelet (see README.md). Runs in Docker; data lives in WAVELET_DATA_DIR (default ./data, set it in .env):
 # wavelet.env (settings), wavelet.db (when using SQLite) and media/. WAVELET_PORT changes the local port.
+# COMPOSE_PROFILES=transcribe (in .env) also runs "whisper", which transcribes voice notes on this machine.
 name: wavelet
 services:
   wavelet:
@@ -18,3 +19,19 @@ services:
       - ${WAVELET_DATA_DIR:-./data}:/data
     ports:
       - "127.0.0.1:${WAVELET_PORT:-8780}:8780"
+
+  # Speech to text for voice notes (whisper.cpp), only with COMPOSE_PROFILES=transcribe. Wavelet reaches it at
+  # TRANSCRIBE_URL=http://whisper:8080/inference. The first start downloads WHISPER_MODEL (about 550 MB) into
+  # <data>/whisper. It isn't published on any port. WHISPER_THREADS defaults to half the CPU threads (one per core).
+  whisper:
+    image: ghcr.io/ggml-org/whisper.cpp:main
+    profiles: [transcribe]
+    restart: unless-stopped
+    volumes:
+      - ${WAVELET_DATA_DIR:-./data}/whisper:/models
+    command: >-
+      "m=${WHISPER_MODEL:-large-v3-turbo-q5_0}; t=${WHISPER_THREADS:-};
+      [ -n \"$$t\" ] || t=$$(( ($$(nproc) + 1) / 2 ));
+      [ -s /models/ggml-$$m.bin ] || /app/models/download-ggml-model.sh $$m /models || exit 1;
+      exec whisper-server --host 0.0.0.0 --port 8080 --convert --language auto --no-timestamps --best-of 1
+      --threads $$t --model /models/ggml-$$m.bin"

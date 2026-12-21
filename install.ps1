@@ -18,6 +18,8 @@
   powershell -ExecutionPolicy Bypass -File install.ps1 -Mode docker-sqlite -Yes
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File install.ps1 -TelegramApiId 12345 -TelegramApiHash 0123456789abcdef0123456789abcdef
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File install.ps1 -Transcribe   # Docker: transcribe voice notes on this PC
 #>
 param(
     [ValidateSet('', 'docker-sqlite', 'docker-postgres', 'native', 'uninstall')]
@@ -30,7 +32,8 @@ param(
     [switch]$DryRun,  # show what would be done
     [switch]$Purge,   # with uninstall: also delete the data folder
     [string]$TelegramApiId = '',    # set up Telegram too (from my.telegram.org)
-    [string]$TelegramApiHash = ''
+    [string]$TelegramApiHash = '',
+    [switch]$Transcribe              # Docker: transcribe voice notes on this PC (whisper.cpp)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -236,6 +239,14 @@ if (-not $TelegramApiId -and -not $TelegramApiHash -and -not $Yes -and
 }
 $telegram = [bool]($TelegramApiId -or $TelegramApiHash)
 
+# ---------- voice-note transcription (Docker) ----------
+
+$transcribe = [bool]$Transcribe
+if ($docker -and $Mode -ne 'uninstall') {
+    if ($settings['TRANSCRIBE_URL']) { $transcribe = $true }
+    if (-not $transcribe -and -not $Yes -and (Confirm-Step 'Transcribe voice notes on this machine? (downloads a ~550 MB speech model; about 30 s of CPU per voice note)' $false)) { $transcribe = $true }
+}
+
 # ---------- checks ----------
 
 $problems = New-Object System.Collections.ArrayList
@@ -364,6 +375,7 @@ if ($docker) {
 }
 if ($telegram -and $settings['TELEGRAM_API_ID'] -ne $TelegramApiId) { $newSettings['TELEGRAM_API_ID'] = $TelegramApiId }
 if ($telegram -and $settings['TELEGRAM_API_HASH'] -ne $TelegramApiHash) { $newSettings['TELEGRAM_API_HASH'] = $TelegramApiHash }
+if ($docker -and $transcribe -and -not $settings['TRANSCRIBE_URL']) { $newSettings['TRANSCRIBE_URL'] = 'http://whisper:8080/inference' }
 if ($Token -and -not $apiToken) { $apiToken = New-Token; $newSettings['API_TOKEN'] = $apiToken }
 if ($newSettings.Count -gt 0) { Invoke-Step "update settings in $envPath" { Set-EnvValues $envPath $newSettings } }
 
@@ -371,6 +383,7 @@ if ($newSettings.Count -gt 0) { Invoke-Step "update settings in $envPath" { Set-
 
 if ($docker) {
     $composeValues = @{ WAVELET_DATA_DIR = ($DataDir -replace '\\', '/'); WAVELET_PORT = "$Port"; WAVELET_VERSION = $version }
+    if ($transcribe) { $composeValues['COMPOSE_PROFILES'] = 'transcribe' }
     Invoke-Step "write $repoEnvPath" { Set-EnvValues $repoEnvPath $composeValues }
     Invoke-Step 'build and start the container (the first build takes a few minutes)' {
         Push-Location $Repo

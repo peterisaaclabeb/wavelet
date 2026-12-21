@@ -27,6 +27,12 @@ First public release.
 - Sends text to `tg:` chats listed in `SEND_ALLOW`.
 - The installers can set it up (they check the API ID and hash), and the MCP tools describe `tg:` chats.
 
+### Voice notes
+- Optional transcription on your own machine with whisper.cpp (a `whisper` service in `compose.yaml`; the installers
+  offer it): new voice notes are transcribed as they arrive, others on request (`transcribe` MCP tool,
+  `POST /api/transcribe`). Transcripts are stored and searchable. Voice notes have their own kind, `voice`.
+- Any OpenAI-compatible transcription endpoint can be used instead.
+
 ### Everything else
 - HTTP API (`/api`), MCP server (`/mcp`) and the `wavelet` command line.
 - Installers for Linux, macOS and Windows (Docker with SQLite or PostgreSQL, or a native service).

@@ -163,6 +163,20 @@ func main() {
 			log.Warnf("TELEGRAM_HISTORY must be a number of messages: using 200")
 		}
 	}
+	conn.transcriber = newTranscriber(os.Getenv("TRANSCRIBE_URL"), os.Getenv("TRANSCRIBE_MODEL"),
+		os.Getenv("TRANSCRIBE_API_KEY"), os.Getenv("TRANSCRIBE_LANGUAGE"))
+	conn.transcribeAuto = true
+	if v := strings.TrimSpace(os.Getenv("TRANSCRIBE_AUTO")); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			conn.transcribeAuto = b
+		} else {
+			log.Warnf("TRANSCRIBE_AUTO must be true or false: using true")
+		}
+	}
+	if conn.transcriber != nil {
+		conn.transcribeQueue = make(chan transcribeJob, 500)
+		go conn.runTranscriptions(ctx)
+	}
 	tgNames, err := st.TGAccounts(ctx)
 	if err != nil {
 		log.Errorf("Telegram accounts: %v", err)
@@ -192,6 +206,13 @@ func main() {
 	log.Infof("Linked accounts: %d WhatsApp, %d Telegram", len(devices), tgLinked)
 	if conn.tgAPIID != 0 {
 		log.Infof("Telegram is on (link an account: wavelet link --telegram)")
+	}
+	if conn.transcriber != nil {
+		when := "new voice notes as they arrive, and others on request"
+		if !conn.transcribeAuto {
+			when = "voice notes on request"
+		}
+		log.Infof("Transcribing %s (%s)", when, conn.transcriber.url)
 	}
 
 	srv := &http.Server{Addr: env("LISTEN", ":8780"), Handler: protect(routes(conn)), ReadHeaderTimeout: 10 * time.Second}
@@ -404,6 +425,23 @@ func routes(c *Connector) http.Handler {
 		}
 		writeJSON(w, 200, map[string]any{"success": true, "path": path})
 	})
+	// Body: {"chat": "...", "id": "...", "account": "..."}: a voice note's text (transcribed first if needed).
+	mux.HandleFunc("POST /api/transcribe", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Account string `json:"account"`
+			Chat    string `json:"chat"`
+			ID      string `json:"id"`
+		}
+		if !readJSON(w, r, &b) {
+			return
+		}
+		text, err := c.Transcribe(r.Context(), b.Account, b.Chat, b.ID)
+		if err != nil {
+			writeJSON(w, 400, map[string]any{"success": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"success": true, "text": text})
+	})
 	// Body: {"to": "...", "text": "...", "account": "..."} (account: optional with one linked account);
 	// the old {"recipient", "message"} also works.
 	mux.HandleFunc("POST /api/send", func(w http.ResponseWriter, r *http.Request) {
@@ -496,7 +534,8 @@ type Settings struct {
 	AutoDownloadChats []string `json:"auto_download_chats"`
 	MediaDir          string   `json:"media_dir"`
 	TokenRequired     bool     `json:"api_token_required"`
-	Telegram          bool     `json:"telegram"` // TELEGRAM_API_ID and TELEGRAM_API_HASH are set
+	Telegram          bool     `json:"telegram"`   // TELEGRAM_API_ID and TELEGRAM_API_HASH are set
+	Transcribe        string   `json:"transcribe"` // "auto", "on request" or "off"
 }
 
 func (c *Connector) Settings() Settings {
@@ -513,7 +552,8 @@ func (c *Connector) Settings() Settings {
 		media = c.mediaDir
 	}
 	return Settings{Database: dbName, DeviceName: env("DEVICE_NAME", "Wavelet"), SendAllow: keys(c.sendAllow),
-		AutoDownloadChats: keys(c.autoDownload), MediaDir: media, TokenRequired: os.Getenv("API_TOKEN") != "", Telegram: c.tgAPIID != 0}
+		AutoDownloadChats: keys(c.autoDownload), MediaDir: media, TokenRequired: os.Getenv("API_TOKEN") != "", Telegram: c.tgAPIID != 0,
+		Transcribe: c.transcribeMode()}
 }
 
 func first(a, b string) string {

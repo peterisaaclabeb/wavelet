@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS wa_messages (
 	edited       boolean NOT NULL DEFAULT false,
 	deleted      boolean NOT NULL DEFAULT false,
 	media_path   text NOT NULL DEFAULT '',
+	transcript   text NOT NULL DEFAULT '',
 	raw          bytea,
 	PRIMARY KEY (account, chat_jid, id)
 );
@@ -155,6 +156,7 @@ CREATE TABLE IF NOT EXISTS wa_messages (
 	edited       INTEGER NOT NULL DEFAULT 0,
 	deleted      INTEGER NOT NULL DEFAULT 0,
 	media_path   TEXT NOT NULL DEFAULT '',
+	transcript   TEXT NOT NULL DEFAULT '',
 	raw          BLOB,
 	PRIMARY KEY (account, chat_jid, id)
 );
@@ -213,6 +215,11 @@ func (s *Store) Init(ctx context.Context, legacyAccount string) error {
 	}
 	if err := s.migrateNetwork(ctx); err != nil {
 		return fmt.Errorf("adding networks to the tables: %w", err)
+	}
+	if s.hasColumn(ctx, "wa_messages", "account") && !s.hasColumn(ctx, "wa_messages", "transcript") {
+		if _, err := s.db.ExecContext(ctx, `ALTER TABLE wa_messages ADD COLUMN transcript text NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("adding transcripts to the messages table: %w", err)
+		}
 	}
 	schema := schemaPostgres
 	if s.sqlite {
@@ -391,6 +398,7 @@ type Message struct {
 	Edited      bool      `json:"edited,omitempty"`
 	Deleted     bool      `json:"deleted,omitempty"`
 	MediaPath   string    `json:"media_path,omitempty"`
+	Transcript  string    `json:"transcript,omitempty"` // a voice note's text (see transcribe.go)
 	Raw         []byte    `json:"-"`
 }
 
@@ -446,6 +454,12 @@ func (s *Store) DeleteMessage(ctx context.Context, account, chat, id string) err
 	return err
 }
 
+// SetTranscript records a voice note's text, on each account's copy of the message.
+func (s *Store) SetTranscript(ctx context.Context, chat, id, text string) error {
+	_, err := s.db.ExecContext(ctx, s.q(`UPDATE wa_messages SET transcript = $3 WHERE chat_jid = $1 AND id = $2`), chat, id, text)
+	return err
+}
+
 // SetMediaPath records a downloaded file. Media is shared: a message seen by several accounts (a group they are all
 // in) has one file, recorded on each copy.
 func (s *Store) SetMediaPath(ctx context.Context, chat, id, path string) error {
@@ -457,7 +471,7 @@ func (s *Store) SetMediaPath(ctx context.Context, chat, id, path string) error {
 const msgCols = `chat_jid, id, sender, sender_name, from_me, ts, kind, text, media_type, mimetype, file_name,
 	file_length, album_parent, quoted_id, forwarded, edited, deleted, media_path, raw`
 
-const selectCols = msgCols + `, account, network`
+const selectCols = msgCols + `, account, network, transcript`
 
 func scanMessages(rows *sql.Rows) ([]Message, error) {
 	defer rows.Close()
@@ -466,7 +480,7 @@ func scanMessages(rows *sql.Rows) ([]Message, error) {
 		var m Message
 		if err := rows.Scan(&m.ChatJID, &m.ID, &m.Sender, &m.SenderName, &m.FromMe, &timeScanner{t: &m.Timestamp},
 			&m.Kind, &m.Text, &m.MediaType, &m.Mimetype, &m.FileName, &m.FileLength, &m.AlbumParent, &m.QuotedID,
-			&m.Forwarded, &m.Edited, &m.Deleted, &m.MediaPath, &m.Raw, &m.Account, &m.Network); err != nil {
+			&m.Forwarded, &m.Edited, &m.Deleted, &m.MediaPath, &m.Raw, &m.Account, &m.Network, &m.Transcript); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -512,7 +526,7 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]Message, er
 		WHERE ($1 = '' OR chat_jid = $1) AND ($6 = '' OR account = $6) AND ($7 = '' OR network = $7)
 		  AND ($2::timestamptz IS NULL OR ts > $2)
 		  AND ($3::timestamptz IS NULL OR ts < $3)
-		  AND ($4 = '' OR text ILIKE '%' || $4 || '%')
+		  AND ($4 = '' OR text ILIKE '%' || $4 || '%' OR transcript ILIKE '%' || $4 || '%')
 		ORDER BY ts `+order+`, id, account LIMIT $5`), q.Chat, s.tp(q.After), s.tp(q.Before), q.Search, q.Limit, q.Account, q.Network)
 	if err != nil {
 		return nil, err

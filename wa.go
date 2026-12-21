@@ -177,6 +177,9 @@ func parseContent(m *waE2E.Message) parsed {
 		x := m.GetAudioMessage()
 		p = parsed{kind: "audio", mediaType: "audio", mimetype: x.GetMimetype(),
 			fileLength: x.GetFileLength(), ctxInfo: x.GetContextInfo(), media: x}
+		if x.GetPTT() { // recorded in the chat ("push to talk"), not a sent audio file
+			p.kind = "voice"
+		}
 	case m.GetDocumentMessage() != nil:
 		x := m.GetDocumentMessage()
 		p = parsed{kind: "document", text: x.GetCaption(), mediaType: "document", mimetype: x.GetMimetype(),
@@ -348,13 +351,7 @@ func (a *waAccount) saveEvent(ctx context.Context, e *events.Message, live bool)
 	if live {
 		a.log.Infof("%s %s in %s", e.Info.Timestamp.Format("15:04:05"), p.kind, chat)
 		a.log.Debugf("  %s from %s: %q", msg.ID, msg.Sender, short(p.text))
-		if p.media != nil && a.autoDownload[chat.String()] {
-			go func() {
-				if _, err := a.Download(context.Background(), account, msg.ChatJID, msg.ID); err != nil {
-					a.log.Warnf("Auto-download of %s failed: %v", msg.ID, err)
-				}
-			}()
-		}
+		a.afterLive(msg, a.log.Warnf)
 	}
 	return true
 }

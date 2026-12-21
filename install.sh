@@ -15,10 +15,11 @@
 #
 # Options: --data-dir DIR  --port N  --database-url URL  --token (require an API token)  --yes  --dry-run  --purge
 #          --telegram-api-id ID --telegram-api-hash HASH (set up Telegram too; from my.telegram.org)
+#          --transcribe (Docker: transcribe voice notes on this machine with whisper.cpp)
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MODE="" DATA_DIR="" PORT="" DATABASE_URL_IN="" TOKEN=0 YES=0 DRY=0 PURGE=0 TG_ID="" TG_HASH=""
+MODE="" DATA_DIR="" PORT="" DATABASE_URL_IN="" TOKEN=0 YES=0 DRY=0 PURGE=0 TG_ID="" TG_HASH="" TRANSCRIBE=0
 SERVICE=wavelet
 OS="$(uname -s)"
 
@@ -34,7 +35,8 @@ while [ $# -gt 0 ]; do
     --purge) PURGE=1 ;;
     --telegram-api-id) TG_ID="$2"; shift ;;
     --telegram-api-hash) TG_HASH="$2"; shift ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --transcribe) TRANSCRIBE=1 ;;
+    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -202,6 +204,15 @@ if [ "$MODE" != uninstall ]; then
   fi
 fi
 
+# ---------- voice-note transcription (Docker) ----------
+
+if [ "$DOCKER" = 1 ] && [ "$MODE" != uninstall ]; then
+  [ -n "$(env_get "$ENV_FILE" TRANSCRIBE_URL)" ] && TRANSCRIBE=1
+  if [ "$TRANSCRIBE" = 0 ] && [ "$YES" = 0 ] && confirm "Transcribe voice notes on this machine? (downloads a ~550 MB speech model; about 30 s of CPU per voice note)" n; then
+    TRANSCRIBE=1
+  fi
+fi
+
 # ---------- checks ----------
 
 PROBLEMS=()
@@ -317,6 +328,9 @@ if [ -n "$TG_ID" ] && [ "$TG_ID" != "$(env_get "$ENV_FILE" TELEGRAM_API_ID)" ]; 
 if [ -n "$TG_HASH" ] && [ "$TG_HASH" != "$(env_get "$ENV_FILE" TELEGRAM_API_HASH)" ]; then
   step "set TELEGRAM_API_HASH in $ENV_FILE" env_set "$ENV_FILE" TELEGRAM_API_HASH "$TG_HASH"
 fi
+if [ "$DOCKER" = 1 ] && [ "$TRANSCRIBE" = 1 ] && [ -z "$(env_get "$ENV_FILE" TRANSCRIBE_URL)" ]; then
+  set_setting TRANSCRIBE_URL "http://whisper:8080/inference"
+fi
 if [ "$TOKEN" = 1 ] && [ -z "$API_TOKEN" ]; then
   API_TOKEN="$(head -c 24 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')"
   set_setting API_TOKEN "$API_TOKEN"
@@ -329,6 +343,7 @@ if [ "$DOCKER" = 1 ]; then
     env_set "$REPO_ENV" WAVELET_DATA_DIR "$DATA_DIR"
     env_set "$REPO_ENV" WAVELET_PORT "$PORT"
     env_set "$REPO_ENV" WAVELET_VERSION "$VERSION"
+    [ "$TRANSCRIBE" = 1 ] && env_set "$REPO_ENV" COMPOSE_PROFILES transcribe
     if [ -z "$(env_get "$REPO_ENV" TZ)" ]; then
       tz="$(readlink /etc/localtime 2>/dev/null | sed 's#.*/zoneinfo/##' || true)"
       [ -n "$tz" ] && env_set "$REPO_ENV" TZ "$tz"

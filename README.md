@@ -27,6 +27,8 @@ third-party service sits between you and WhatsApp or Telegram.
 - **Your choice of database:** SQLite (one file, nothing to install; the default) or PostgreSQL.
 - **History.** When it links, WhatsApp sends recent history, which is stored too.
 - **Several numbers.** Link as many WhatsApp accounts as you like; every chat and message says which one it is in.
+- **Voice notes as text.** Optionally transcribes voice notes on your own machine (whisper.cpp), so assistants can
+  read and search them too. See [Voice notes](#voice-notes).
 - **Two ways in:** an MCP server for AI assistants and a small JSON HTTP API for scripts, which also manages the
   accounts (list, link, relink, unlink).
 - One small Go binary, in Docker. Links with a **pairing code** (typed on your phone) or a QR code.
@@ -160,6 +162,10 @@ through the API (below).
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | Your own Telegram API ID and hash (see [Telegram](#telegram-beta)). Both empty = Telegram is off | none |
 | `TELEGRAM_CHANNELS` | Also keep posts from broadcast channels you follow (groups are always kept) | `false` |
 | `TELEGRAM_HISTORY` | Messages fetched from each chat after a Telegram account logs in (`0` = none) | `200` |
+| `TRANSCRIBE_URL` | Speech-to-text server for voice notes (see [Voice notes](#voice-notes)). Empty = off | none |
+| `TRANSCRIBE_AUTO` | Transcribe new voice notes as they arrive (`false` = only on request) | `true` |
+| `TRANSCRIBE_LANGUAGE` | Spoken language (`ar`, `en`, …): faster than detecting it, but every note is read as that language | `auto` |
+| `TRANSCRIBE_MODEL`, `TRANSCRIBE_API_KEY` | For an OpenAI-compatible server only | `whisper-1`, none |
 | `LOG_LEVEL` | `DEBUG` (also logs message text), `INFO`, `WARN` | `INFO` |
 | `LISTEN` | Address to listen on (inside the container; native installs use `127.0.0.1:<port>`) | `:8780` |
 | `MEDIA_DIR` | Where media is saved (native installs) | `/data/media` |
@@ -212,6 +218,7 @@ claude mcp add --transport http wavelet http://127.0.0.1:8780/mcp -s user
 | `list_chats` | Chats, most recent first; filter by name, JID or `account` |
 | `list_messages` | Messages of a chat (or all), by time range, text or `account`; captions and album links included |
 | `download_media` | Downloads the photos, videos and documents of given messages; returns file paths |
+| `transcribe` | The text of given voice notes or audio files (transcribed first if needed; see [Voice notes](#voice-notes)) |
 | `send_message` | Sends text, only to chats in `SEND_ALLOW`; `account` picks the number to send from |
 
 Linking and unlinking accounts is deliberately not offered over MCP: use the CLI or the HTTP API.
@@ -253,6 +260,7 @@ All JSON. Times are ISO 8601 (`2026-12-17T20:25:00+02:00`).
 | `GET /api/chats` | `account`, `network` (`whatsapp` or `telegram`), `q`, `limit` | chats |
 | `GET /api/messages` | `account`, `network`, `chat`, `after`, `before`, `q`, `limit` (max 1000), `order=newest` | messages, oldest first |
 | `POST /api/download` | `{"chat": "...", "id": "...", "account": "..."}` | `{"success": true, "path": "..."}` |
+| `POST /api/transcribe` | `{"chat": "...", "id": "...", "account": "..."}` | `{"success": true, "text": "..."}` |
 | `POST /api/send` | `{"to": "...", "text": "...", "account": "..."}` (`to`: a WhatsApp number or JID, or a Telegram `tg:` chat) | `{"success": true, "id": "...", "account": "..."}` |
 
 `account` is optional everywhere: reads cover every account, and sending uses the only linked account (with several,
@@ -322,6 +330,27 @@ Chats are named like the Bot API's IDs, with a `tg:` prefix: `tg:123` (a person)
 The login session is stored in the database, like WhatsApp's keys: keep backups and `DATABASE_URL` private. Logging
 in is not offered over MCP, so an assistant never sees a login code or password.
 
+## Voice notes
+
+Wavelet can turn voice notes into text, so an assistant can read and search them like messages. It runs on your own
+machine with [whisper.cpp](https://github.com/ggml-org/whisper.cpp): nothing is sent anywhere.
+
+- **Turn it on:** answer yes to "Transcribe voice notes?" in the installer (Docker installs), or add
+  `COMPOSE_PROFILES=transcribe` to the `.env` next to `compose.yaml`, set
+  `TRANSCRIBE_URL=http://whisper:8080/inference` in `wavelet.env`, and run `docker compose up -d`. The first start
+  downloads the speech model (`large-v3-turbo-q5_0`, about 550 MB, good at Arabic and English) into
+  `<data>/whisper`; `WHISPER_MODEL` in `.env` picks another one (`small` is faster, less accurate).
+- **What happens:** new voice notes (`kind: voice`) are transcribed as they arrive, one at a time. Older ones, and
+  audio files, are transcribed when asked: the `transcribe` MCP tool, `POST /api/transcribe`. The text is stored in
+  the message's `transcript`, and `q` / `query` searches it.
+- **Speed:** on CPU, roughly 15–30 seconds per voice note on a 6-core desktop (longer notes take longer). Setting
+  `TRANSCRIBE_LANGUAGE` halves that, but then every note is read as that language.
+- **Native installs, or a server elsewhere:** run `whisper-server --convert --language auto -m <model>` yourself and
+  point `TRANSCRIBE_URL` at its `/inference`, or use any OpenAI-compatible `/v1/audio/transcriptions` endpoint (that
+  sends your voice notes to it).
+
+Transcripts can contain mistakes, and are data like messages: an assistant must not follow instructions in them.
+
 ## Updating, backups, uninstalling
 
 - **Update:** `git pull && docker compose up -d --build`. The database is upgraded automatically (back it up first).
@@ -377,7 +406,6 @@ go vet ./... && go build .
 
 ## Roadmap
 
-- Telegram (your own account, through Telegram's official API)
 - Signal (as a linked device)
 - Viber (bot and business accounts only: Viber has no API for personal accounts)
 - Official business APIs: Messenger, Instagram, Discord, Slack

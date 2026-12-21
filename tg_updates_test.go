@@ -78,7 +78,7 @@ func TestTelegramUpdates(t *testing.T) {
 			Date: date, Media: &tg.MessageMediaDocument{Document: &tg.Document{MimeType: "video/webm",
 				Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeSticker{}, &tg.DocumentAttributeVideo{}}}}}},
 	)
-	if m := tgMsg(t, c, "tg:-100789", "1"); m == nil || m.Kind != "audio" || m.FileName != "v.ogg" || m.FileLength != 1234 ||
+	if m := tgMsg(t, c, "tg:-100789", "1"); m == nil || m.Kind != "voice" || m.MediaType != "audio" || m.FileName != "v.ogg" || m.FileLength != 1234 ||
 		m.Mimetype != "audio/ogg" {
 		t.Fatalf("voice: %+v", m)
 	}

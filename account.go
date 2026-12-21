@@ -56,6 +56,12 @@ type Connector struct {
 	offline      bool            // tests: never connect to a network
 	downloading  sync.Map        // "chat/id" -> *sync.Mutex
 
+	// Voice-note transcription (off while transcriber is nil)
+	transcriber     *transcriber
+	transcribeAuto  bool               // TRANSCRIBE_AUTO: transcribe new voice notes as they arrive
+	transcribeQueue chan transcribeJob // new voice notes waiting
+	transcribing    sync.Map           // "chat/id" -> *sync.Mutex
+
 	// WhatsApp
 	container    *sqlstore.Container // WhatsApp's keys and sessions, one device per account
 	clientLog    waLog.Logger
@@ -248,6 +254,15 @@ var errNoMedia = errors.New("this message has no downloadable media")
 // Download saves a message's media as <mediaDir>/<chat>/<message id>.<ext> (once) and returns the host path.
 // account and chat narrow the message down ("" = any).
 func (c *Connector) Download(ctx context.Context, account, chat, id string) (string, error) {
+	rel, err := c.download(ctx, account, chat, id)
+	if err != nil {
+		return "", err
+	}
+	return c.hostPath(rel), nil
+}
+
+// download is Download returning the file's path inside the media folder.
+func (c *Connector) download(ctx context.Context, account, chat, id string) (string, error) {
 	m, err := c.store.GetMessage(ctx, accountName(account), chat, id)
 	if err != nil {
 		return "", err
@@ -271,7 +286,7 @@ func (c *Connector) Download(ctx context.Context, account, chat, id string) (str
 			if m.MediaPath == "" {
 				_ = c.store.SetMediaPath(ctx, m.ChatJID, m.ID, rel)
 			}
-			return c.hostPath(rel), nil
+			return rel, nil
 		}
 	}
 	if m.MediaType == "" {
@@ -305,7 +320,7 @@ func (c *Connector) Download(ctx context.Context, account, chat, id string) (str
 	if err := c.store.SetMediaPath(ctx, m.ChatJID, m.ID, rel); err != nil {
 		return "", err
 	}
-	return c.hostPath(rel), nil
+	return rel, nil
 }
 
 // downloader picks an account to fetch media with: the one that received the message if it is connected,
