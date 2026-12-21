@@ -16,9 +16,6 @@ import (
 // brand-new API ID is the most common reason Telegram restricts an account, so it pauses between requests and waits
 // out FLOOD_WAIT errors.
 
-// tgHistoryPause is the pause between history requests.
-var tgHistoryPause = time.Second
-
 // tgHistoryAPI is the part of Telegram's API that fetching history uses (*tg.Client has it; tests fake it).
 type tgHistoryAPI interface {
 	MessagesGetDialogs(ctx context.Context, req *tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error)
@@ -131,7 +128,7 @@ func (a *tgAccount) tgDialogs(ctx context.Context, api tgHistoryAPI) ([]tgDialog
 				break
 			}
 			req.OffsetPeer, req.OffsetID, req.OffsetDate = lastInput, lastID, lastDate
-			sleepCtx(ctx, tgHistoryPause)
+			sleepCtx(ctx, a.historyPause)
 		}
 	}
 	return out, nil
@@ -172,7 +169,7 @@ func (a *tgAccount) tgChatHistory(ctx context.Context, api tgHistoryAPI, d tgDia
 		if len(msgs) < n {
 			break // the start of the chat
 		}
-		sleepCtx(ctx, tgHistoryPause)
+		sleepCtx(ctx, a.historyPause)
 	}
 	return nil
 }
@@ -250,7 +247,7 @@ func (a *tgAccount) fetchHistory(ctx context.Context, api tgHistoryAPI) {
 		_ = a.store.SetState(ctx, tgHistoryKey(name), "partial:"+strings.Join(fetchedList, ","))
 		done++
 		a.setHistory(done, len(dialogs))
-		sleepCtx(ctx, tgHistoryPause)
+		sleepCtx(ctx, a.historyPause)
 	}
 	if ctx.Err() == nil {
 		_ = a.store.SetState(ctx, tgHistoryKey(name), "done")

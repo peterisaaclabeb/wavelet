@@ -73,9 +73,34 @@ type tgAccount struct {
 	self      atomic.Int64 // the logged-in user's ID
 	gaps      atomic.Pointer[updates.Manager]
 
-	// Tests replace Telegram with these.
-	testRPC      tgRPC
-	testDownload func(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error
+	started      atomic.Bool   // run has started
+	historyPause time.Duration // between history requests, so Telegram doesn't slow the account down
+	net          tgNetwork     // Telegram itself, once connected
+}
+
+// tgNetwork is what an account asks of Telegram once connected. Tests use a fake.
+type tgNetwork interface {
+	rpc() tgRPC // nil while not connected
+	download(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error
+}
+
+// tgClient is the real Telegram, through the account's connected client.
+type tgClient struct{ a *tgAccount }
+
+func (n tgClient) rpc() tgRPC {
+	if cl := n.a.api.Load(); cl != nil {
+		return cl.API()
+	}
+	return nil
+}
+
+func (n tgClient) download(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error {
+	cl := n.a.api.Load()
+	if cl == nil {
+		return errors.New("not connected to Telegram")
+	}
+	_, err := cl.Download(loc).Stream(ctx, w)
+	return err
 }
 
 // tgLogin is a login in progress. phone "" = by QR code.
@@ -104,7 +129,8 @@ func (c *Connector) addTelegram(name string) *tgAccount {
 		log = waLog.Noop
 	}
 	a := &tgAccount{Connector: c, key: name, log: log.Sub(name), done: make(chan struct{}),
-		wake: make(chan struct{}, 1), input: make(chan tgInput)}
+		wake: make(chan struct{}, 1), input: make(chan tgInput), historyPause: time.Second}
+	a.net = tgClient{a}
 	a.ctx, a.cancel = context.WithCancel(c.base)
 	c.addAccount(a)
 	return a
@@ -176,9 +202,7 @@ func (c *Connector) LinkTelegram(phone string) (Account, error) {
 	}
 	if a == nil {
 		a = c.addTelegram(key)
-		if !c.offline {
-			go a.run()
-		}
+		c.background(a.run)
 	}
 	a.startLogin(phone)
 	return a, nil
@@ -249,8 +273,8 @@ func (a *tgAccount) unlink(ctx context.Context) (string, error) {
 
 // waitStopped waits (a little) for run to return, so it writes no session after it is deleted.
 func (a *tgAccount) waitStopped() {
-	if a.offline {
-		return
+	if !a.started.Load() {
+		return // never ran (or will see it was cancelled as it starts)
 	}
 	select {
 	case <-a.done:
@@ -269,6 +293,7 @@ func (a *tgAccount) wantClient() bool {
 
 // run keeps the account connected while it is logged in or logging in, until the account is removed.
 func (a *tgAccount) run() {
+	a.started.Store(true)
 	defer close(a.done)
 	wait := time.Duration(0)
 	for a.ctx.Err() == nil {

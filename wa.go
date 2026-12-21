@@ -481,9 +481,7 @@ func (c *Connector) Link(phone string) (Account, error) {
 		}
 	}
 	a.SetPairPhone(phone)
-	if !c.offline {
-		go a.linkLoop(false)
-	}
+	c.background(func() { a.linkLoop(false) })
 	return a, nil
 }
 
@@ -556,9 +554,7 @@ func (a *waAccount) Relink(ctx context.Context) error {
 			return err
 		}
 	}
-	if !a.offline {
-		go a.linkLoop(true)
-	}
+	a.background(func() { a.linkLoop(true) })
 	return nil
 }
 

@@ -98,15 +98,7 @@ func (a *tgAccount) saveAccessHashes(ctx context.Context, e tg.Entities) {
 	}
 }
 
-func (a *tgAccount) rpc() tgRPC {
-	if a.testRPC != nil {
-		return a.testRPC
-	}
-	if cl := a.api.Load(); cl != nil {
-		return cl.API()
-	}
-	return nil
-}
+func (a *tgAccount) rpc() tgRPC { return a.net.rpc() }
 
 func randomID() int64 {
 	var b [8]byte
@@ -252,15 +244,7 @@ func (a *tgAccount) tgRefetch(ctx context.Context, api tgRPC, m *Message) (*tg.M
 }
 
 func (a *tgAccount) download(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error {
-	if a.testDownload != nil {
-		return a.testDownload(ctx, loc, w)
-	}
-	cl := a.api.Load()
-	if cl == nil {
-		return errors.New("not connected to Telegram")
-	}
-	_, err := cl.Download(loc).Stream(ctx, w)
-	return err
+	return a.net.download(ctx, loc, w)
 }
 
 func (a *tgAccount) fetchMedia(ctx context.Context, m *Message, f *os.File) error {

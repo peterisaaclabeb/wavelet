@@ -70,7 +70,7 @@ func TestTranscribeVoiceNotes(t *testing.T) {
 
 	a := linkedTG(t, c)
 	a.connected.Store(true)
-	a.testDownload = func(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error {
+	tgNet(a).dl = func(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error {
 		_, err := w.Write([]byte("OggS"))
 		return err
 	}

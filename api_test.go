@@ -18,7 +18,7 @@ import (
 	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
-// forEachDB runs fn with a fresh offline Connector on SQLite, and on PostgreSQL when TEST_POSTGRES_URL is set
+// forEachDB runs fn with a fresh Connector that never goes online on SQLite, and on PostgreSQL when TEST_POSTGRES_URL is set
 // (each test in a schema of its own).
 func forEachDB(t *testing.T, fn func(t *testing.T, c *Connector)) {
 	t.Run("sqlite", func(t *testing.T) { fn(t, connectorOn(t, newSQLiteStore(t))) })
@@ -37,7 +37,7 @@ func connectorOn(t *testing.T, st *Store) *Connector {
 	if err := st.Init(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
-	return &Connector{base: context.Background(), offline: true, store: st, log: waLog.Noop, media: media.New(t.TempDir(), ""),
+	return &Connector{base: context.Background(), startLoop: func(func()) {}, store: st, log: waLog.Noop, media: media.New(t.TempDir(), ""),
 		sendAllow: set("447700900222@s.whatsapp.net,tg:500"), autoDownload: map[string]bool{}}
 }
 

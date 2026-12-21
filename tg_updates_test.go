@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io"
 	"testing"
 
 	"github.com/gotd/td/telegram/updates"
@@ -13,8 +15,28 @@ func linkedTG(t *testing.T, c *Connector) *tgAccount {
 	a := c.addTelegram("tg:447700900123")
 	a.self.Store(42)
 	a.linked.Store(true)
+	a.historyPause = 0
+	a.net = &fakeTGNet{}
 	return a
 }
+
+// fakeTGNet stands in for Telegram: api answers calls, dl serves downloads.
+type fakeTGNet struct {
+	api tgRPC
+	dl  func(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error
+}
+
+func (f *fakeTGNet) rpc() tgRPC { return f.api }
+
+func (f *fakeTGNet) download(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error {
+	if f.dl == nil {
+		return errors.New("not connected to Telegram")
+	}
+	return f.dl(ctx, loc, w)
+}
+
+// tgNet is the account's fake Telegram (see linkedTG).
+func tgNet(a *tgAccount) *fakeTGNet { return a.net.(*fakeTGNet) }
 
 func tgMsg(t *testing.T, c *Connector, chat, id string) *Message {
 	t.Helper()

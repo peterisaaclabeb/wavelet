@@ -99,7 +99,7 @@ func newTestConnector(t *testing.T) *Connector {
 	if err := container.Upgrade(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	c := &Connector{offline: true, container: container, store: st, media: media.New(t.TempDir(), ""),
+	c := &Connector{startLoop: func(func()) {}, container: container, store: st, media: media.New(t.TempDir(), ""),
 		sendAllow: set("120363000000000000@g.us"), autoDownload: map[string]bool{}}
 	c.addWhatsApp(container.NewDevice(), newAccountKey)
 	return c

@@ -52,7 +52,7 @@ type Connector struct {
 	media         media.Dir
 	sendAllow     map[string]bool    // chats we may send to (from any account); empty = nobody
 	autoDownload  map[string]bool    // chats whose media is downloaded as it arrives (in any account)
-	offline       bool               // tests: never connect to a network
+	startLoop     func(loop func())  // starts an account's connection loop (nil: in a goroutine; tests: not at all)
 	downloads     singleflight.Group // by mediaKey: one fetch for callers asking at once
 
 	// Voice-note transcription (off while transcriber is nil)
@@ -308,4 +308,13 @@ func (c *Connector) downloader(account string) Account {
 		}
 	}
 	return other
+}
+
+// background starts an account's connection loop.
+func (c *Connector) background(loop func()) {
+	if c.startLoop != nil {
+		c.startLoop(loop)
+		return
+	}
+	go loop()
 }

@@ -67,7 +67,6 @@ func (f *fakeHistory) MessagesGetHistory(ctx context.Context, req *tg.MessagesGe
 }
 
 func TestTelegramHistory(t *testing.T) {
-	tgHistoryPause = 0
 	c := newTestConnector(t)
 	c.tgHistory = 120
 	a := linkedTG(t, c)
@@ -149,7 +148,6 @@ func (f *fakeNames) MessagesGetHistory(ctx context.Context, req *tg.MessagesGetH
 }
 
 func TestTelegramChatNames(t *testing.T) {
-	tgHistoryPause = 0
 	c := newTestConnector(t)
 	c.tgHistory = 0
 	a := linkedTG(t, c)
@@ -179,7 +177,6 @@ func TestTelegramChatNames(t *testing.T) {
 
 // A history fetch that stopped halfway carries on with the chats not fetched yet.
 func TestTelegramHistoryResume(t *testing.T) {
-	tgHistoryPause = 0
 	c := newTestConnector(t)
 	c.tgHistory = 120
 	a := linkedTG(t, c)

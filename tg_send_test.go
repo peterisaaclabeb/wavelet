@@ -55,7 +55,7 @@ func TestTelegramSend(t *testing.T) {
 	a := linkedTG(t, c)
 	a.connected.Store(true)
 	f := &fakeTGRPC{}
-	a.testRPC = f
+	tgNet(a).api = f
 	ctx := context.Background()
 
 	if _, err := c.Send(ctx, "", "tg:200", "hi"); !errors.Is(err, errNotAllowed) {
@@ -114,9 +114,9 @@ func TestTelegramDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := &fakeTGRPC{refetch: photo("new")}
-	a.testRPC = f
+	tgNet(a).api = f
 	var asked []string
-	a.testDownload = func(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error {
+	tgNet(a).dl = func(ctx context.Context, loc tg.InputFileLocationClass, w io.Writer) error {
 		l := loc.(*tg.InputPhotoFileLocation)
 		asked = append(asked, string(l.FileReference)+"/"+l.ThumbSize)
 		if string(l.FileReference) == "old" {
