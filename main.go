@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"wavelet/internal/cli"
 	"wavelet/internal/config"
 	"wavelet/internal/media"
 	"wavelet/internal/store"
@@ -54,7 +55,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
-	if runCLI(cfg, args) {
+	if cli.Run(cfg, args, version) {
 		return
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

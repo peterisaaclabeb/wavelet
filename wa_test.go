@@ -479,3 +479,22 @@ func TestIsRateLimited(t *testing.T) {
 		}
 	}
 }
+
+func TestParseRecipient(t *testing.T) {
+	for in, want := range map[string]string{
+		"447700900123":                 "447700900123@s.whatsapp.net",
+		"+44 7700 900-123":             "447700900123@s.whatsapp.net",
+		"+20 (100) 123.4567":           "201001234567@s.whatsapp.net",
+		"120363000000000000@g.us":      "120363000000000000@g.us",
+		" 447700900123@s.whatsapp.net": "447700900123@s.whatsapp.net",
+	} {
+		if j, err := parseRecipient(in); err != nil || j.String() != want {
+			t.Errorf("parseRecipient(%q) = %v, %v; want %s", in, j, err, want)
+		}
+	}
+	for _, bad := range []string{"", "  ", "call me", "44 7700 x"} {
+		if j, err := parseRecipient(bad); err == nil {
+			t.Errorf("parseRecipient(%q) = %v, want an error", bad, j)
+		}
+	}
+}

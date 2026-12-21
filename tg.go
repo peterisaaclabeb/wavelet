@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"wavelet/internal/core"
 
 	"github.com/gotd/td/session"
 	"github.com/gotd/td/telegram"
@@ -25,7 +26,7 @@ import (
 )
 
 // tgNewKey names a Telegram account being logged in by QR code (its number is known once it logs in).
-const tgNewKey = "tg:new"
+const tgNewKey = core.NewTelegramLogin
 
 // tgLoginTimeout is how long a login may wait for the QR code to be scanned, or for the code or password.
 const tgLoginTimeout = 10 * time.Minute

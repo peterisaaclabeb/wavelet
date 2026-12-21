@@ -8,6 +8,9 @@ const (
 	Telegram = "telegram"
 )
 
+// NewTelegramLogin names a Telegram account while it logs in by QR code (its phone number isn't known yet).
+const NewTelegramLogin = "tg:new"
+
 // AccountName reads an account as people write it: "+44 7700 900456", "447700900456" or a JID for WhatsApp,
 // "tg:+44 7700 900456" for Telegram.
 func AccountName(s string) string {

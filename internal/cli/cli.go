@@ -1,8 +1,9 @@
-package main
+package cli
 
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,14 +15,15 @@ import (
 	"strings"
 	"time"
 	"wavelet/internal/config"
+	"wavelet/internal/core"
 
 	"github.com/mdp/qrterminal/v3"
 	"golang.org/x/term"
 )
 
-// runCLI handles the helper commands. They talk to the running server, so use them with
+// Run handles the helper commands. They talk to the running server, so use them with
 // `docker compose exec wavelet wavelet <command>`. It returns false when no command was given (start the server).
-func runCLI(cfg config.Config, args []string) bool {
+func Run(cfg config.Config, args []string, version string) bool {
 	if len(args) == 0 || args[0] == "serve" {
 		return false
 	}
@@ -48,7 +50,7 @@ func runCLI(cfg config.Config, args []string) bool {
 			}
 		}
 		phone := strings.Join(rest, "")
-		if telegram || networkOf(accountName(phone)) == netTelegram {
+		if telegram || core.NetworkOf(core.AccountName(phone)) == core.Telegram {
 			if phone == "" {
 				fmt.Print("The Telegram number to log in with, with country code (e.g. +447700900123), or Enter for a QR code: ")
 				phone = readLine()
@@ -56,7 +58,7 @@ func runCLI(cfg config.Config, args []string) bool {
 			var r struct {
 				Account string `json:"account"`
 			}
-			exitOn(cl.call(http.MethodPost, "/api/accounts", map[string]string{"network": netTelegram, "phone": phone}, &r))
+			exitOn(cl.call(http.MethodPost, "/api/accounts", map[string]string{"network": core.Telegram, "phone": phone}, &r))
 			cl.followTGLogin(r.Account)
 			return true
 		}
@@ -79,7 +81,7 @@ func runCLI(cfg config.Config, args []string) bool {
 			Account string `json:"account"`
 		}
 		exitOn(cl.call(http.MethodPost, "/api/relink", map[string]string{"account": account}, &r))
-		if networkOf(r.Account) == netTelegram {
+		if core.NetworkOf(r.Account) == core.Telegram {
 			cl.followTGLogin(r.Account)
 			return true
 		}
@@ -92,13 +94,13 @@ func runCLI(cfg config.Config, args []string) bool {
 		var r struct {
 			Warning string `json:"warning"`
 		}
-		exitOn(cl.call(http.MethodDelete, "/api/accounts/"+url.PathEscape(accountName(account)), nil, &r))
-		fmt.Printf("Unlinked %s. Its chats and messages are kept.\n", accountName(account))
+		exitOn(cl.call(http.MethodDelete, "/api/accounts/"+url.PathEscape(core.AccountName(account)), nil, &r))
+		fmt.Printf("Unlinked %s. Its chats and messages are kept.\n", core.AccountName(account))
 		if r.Warning != "" {
 			fmt.Println("Note:", r.Warning)
 		}
 	case "settings":
-		var st Settings
+		var st core.Settings
 		exitOn(cl.call(http.MethodGet, "/api/settings", nil, &st))
 		b, _ := json.MarshalIndent(st, "", "  ")
 		fmt.Println(string(b))
@@ -229,19 +231,19 @@ func (cl client) waitLinked(account string, qr bool) {
 	exitOn(fmt.Errorf("not linked after 15 minutes; run it again"))
 }
 
-func (cl client) getStatus() (Status, error) {
-	var s Status
+func (cl client) getStatus() (core.Status, error) {
+	var s core.Status
 	err := cl.call(http.MethodGet, "/api/status", nil, &s)
 	return s, err
 }
 
-func printStatus(s Status) {
+func printStatus(s core.Status) {
 	fmt.Printf("wavelet %s, database %s\n", s.Version, s.Database)
 	fmt.Printf("sending allowed to %d chat(s); auto-download in %d chat(s)\n\n", s.SendAllow, s.AutoChats)
 	printAccounts(s.Accounts)
 }
 
-func printAccounts(list []AccountStatus) {
+func printAccounts(list []core.AccountStatus) {
 	if len(list) == 0 {
 		fmt.Println("No accounts. Link one: wavelet link")
 		return
@@ -258,7 +260,7 @@ func printAccounts(list []AccountStatus) {
 			state = "linking"
 		}
 		switch {
-		case a.Linked && a.Network == netTelegram:
+		case a.Linked && a.Network == core.Telegram:
 			details = a.PushName
 		case a.Linked:
 			details = a.Device
@@ -275,7 +277,7 @@ func printAccounts(list []AccountStatus) {
 			details = "waiting for the login code: wavelet link --telegram " + strings.TrimPrefix(a.Account, "tg:")
 		case a.WaitingPassword:
 			details = "waiting for the two-step password"
-		case a.WaitingQR && a.Network == netTelegram:
+		case a.WaitingQR && a.Network == core.Telegram:
 			details = "waiting for the QR code to be scanned"
 		case a.WaitingQR:
 			details = "QR code in the server logs"
@@ -354,9 +356,9 @@ func (cl client) followTGLogin(account string) {
 			}
 			continue
 		}
-		var me *AccountStatus
+		var me *core.AccountStatus
 		for i, a := range s.Accounts {
-			if a.Network == netTelegram && a.Linked && a.Connected && (a.Account == account || (account == tgNewKey && !before[a.Account])) {
+			if a.Network == core.Telegram && a.Linked && a.Connected && (a.Account == account || (account == core.NewTelegramLogin && !before[a.Account])) {
 				name := a.Account
 				if a.PushName != "" {
 					name += " (" + a.PushName + ")"
@@ -369,7 +371,7 @@ func (cl client) followTGLogin(account string) {
 			}
 		}
 		switch {
-		case me == nil && account == tgNewKey:
+		case me == nil && account == core.NewTelegramLogin:
 			if missing++; missing >= 3 { // renamed after logging in, to a name that was linked before
 				fmt.Println("\nLogged in to Telegram. Done (see: wavelet accounts).")
 				return
@@ -381,7 +383,7 @@ func (cl client) followTGLogin(account string) {
 			fmt.Println("\nIn Telegram on your phone open Settings › Devices › Link Desktop Device and scan this (a new one comes every 30 seconds):")
 			qrterminal.GenerateHalfBlock(shownURL, qrterminal.L, os.Stdout)
 		case me.WaitingCode:
-			fmt.Printf("The login code Telegram sent you (by %s): ", first(me.CodeSentVia, "Telegram"))
+			fmt.Printf("The login code Telegram sent you (by %s): ", cmp.Or(me.CodeSentVia, "Telegram"))
 			cl.tgSubmit(account, "code", readLine(), &tries)
 		case me.WaitingPassword:
 			hint := ""
