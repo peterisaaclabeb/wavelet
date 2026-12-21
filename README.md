@@ -303,6 +303,7 @@ Wavelet logs in to Telegram as you, the way Telegram Desktop does (not as a bot)
 *Settings › Devices*. It stores new messages, edits and deletes as they arrive, and after a restart it catches up
 on what it missed. Telegram doesn't send your history when you log in, so after the first login Wavelet fetches the
 latest `TELEGRAM_HISTORY` messages of each chat, slowly, in the background (`status` shows how far it has got).
+Chat names are refreshed at every login; deleted accounts show as "Deleted Account", as in Telegram's apps.
 Media (photos, documents, voice, video) downloads on request or, for chats in `AUTO_DOWNLOAD_CHATS`, on arrival.
 Sending works as for WhatsApp, to the `tg:` chats you list in `SEND_ALLOW`, once Wavelet has seen the chat (a message
 arrived in it, or it was in the history it fetched). See [the design](docs/design/telegram.md) for how it works.

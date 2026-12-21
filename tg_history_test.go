@@ -112,12 +112,13 @@ func TestTelegramHistory(t *testing.T) {
 		t.Fatal("history flag kept after unlinking")
 	}
 
-	// TELEGRAM_HISTORY=0 fetches nothing; TELEGRAM_CHANNELS=true includes the channel (which then fails, and is skipped).
+	// TELEGRAM_HISTORY=0 fetches no messages (the chat list is still refreshed); TELEGRAM_CHANNELS=true includes the
+	// channel (which then fails, and is skipped).
 	c.tgHistory = 0
 	g := &fakeHistory{flooded: true}
 	a.fetchHistory(ctx, g)
-	if g.dialogs != 0 {
-		t.Fatal("TELEGRAM_HISTORY=0 still listed chats")
+	if len(g.requests) != 0 {
+		t.Fatal("TELEGRAM_HISTORY=0 still fetched messages")
 	}
 	_ = c.store.DeleteTGAccount(ctx, a.Name())
 	c.tgHistory, c.tgChannels = 5, true
@@ -125,5 +126,52 @@ func TestTelegramHistory(t *testing.T) {
 	a.fetchHistory(ctx, h)
 	if len(h.requests) != 3 || c.store.GetState(ctx, tgHistoryKey(a.Name())) != "done" {
 		t.Fatalf("with channels: %d requests", len(h.requests))
+	}
+}
+
+// fakeNames serves a chat list of users with and without names; MessagesGetHistory isn't expected.
+type fakeNames struct{ users []tg.UserClass }
+
+func (f *fakeNames) MessagesGetDialogs(ctx context.Context, req *tg.MessagesGetDialogsRequest) (tg.MessagesDialogsClass, error) {
+	if req.FolderID == 1 {
+		return &tg.MessagesDialogs{}, nil
+	}
+	var dialogs []tg.DialogClass
+	for _, u := range f.users {
+		dialogs = append(dialogs, &tg.Dialog{Peer: &tg.PeerUser{UserID: u.(*tg.User).ID}})
+	}
+	return &tg.MessagesDialogs{Dialogs: dialogs, Users: f.users}, nil
+}
+
+func (f *fakeNames) MessagesGetHistory(ctx context.Context, req *tg.MessagesGetHistoryRequest) (tg.MessagesMessagesClass, error) {
+	return nil, tgerr.New(400, "UNEXPECTED")
+}
+
+func TestTelegramChatNames(t *testing.T) {
+	tgHistoryPause = 0
+	c := newTestConnector(t)
+	c.tgHistory = 0
+	a := linkedTG(t, c)
+	ctx := context.Background()
+	f := &fakeNames{users: []tg.UserClass{
+		&tg.User{ID: 1, Deleted: true, AccessHash: 1},
+		&tg.User{ID: 2, Username: "ada", AccessHash: 2},
+		&tg.User{ID: 3, Phone: "447700900123", AccessHash: 3},
+		&tg.User{ID: 4, AccessHash: 4},
+		&tg.User{ID: 5, FirstName: "Old", AccessHash: 5},
+	}}
+	a.fetchHistory(ctx, f)
+	want := map[string]string{"tg:1": "Deleted Account", "tg:2": "ada", "tg:3": "+447700900123", "tg:4": "", "tg:5": "Old"}
+	for chat, name := range want {
+		if got := c.store.ChatName(ctx, a.Name(), chat); got != name {
+			t.Errorf("%s is named %q, want %q", chat, got, name)
+		}
+	}
+
+	// Every login refreshes the names, even after the history has been fetched.
+	f.users[4] = &tg.User{ID: 5, FirstName: "New", LastName: "Name", AccessHash: 5}
+	a.fetchHistory(ctx, f)
+	if got := c.store.ChatName(ctx, a.Name(), "tg:5"); got != "New Name" {
+		t.Fatalf("renamed chat is %q", got)
 	}
 }

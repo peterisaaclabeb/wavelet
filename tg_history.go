@@ -178,18 +178,11 @@ func (a *tgAccount) tgChatHistory(ctx context.Context, api tgHistoryAPI, d tgDia
 	return nil
 }
 
-// fetchHistory runs once per account, after its first login. It starts again from the beginning if Wavelet stops
-// halfway (messages already stored are just refreshed).
+// fetchHistory runs after every login. It refreshes the chat list (names change, and live updates often come without
+// them): one request per 100 chats. Then, once per account, it fetches each chat's latest messages. That starts again
+// from the beginning if Wavelet stops halfway (messages already stored are just refreshed).
 func (a *tgAccount) fetchHistory(ctx context.Context, api tgHistoryAPI) {
 	name := a.Name()
-	if a.store.GetState(ctx, tgHistoryKey(name)) == "done" {
-		return
-	}
-	limit := a.tgHistory
-	if limit <= 0 {
-		_ = a.store.SetState(ctx, tgHistoryKey(name), "done")
-		return
-	}
 	log := a.lg()
 	dialogs, err := a.tgDialogs(ctx, api)
 	if err != nil {
@@ -198,13 +191,32 @@ func (a *tgAccount) fetchHistory(ctx context.Context, api tgHistoryAPI) {
 		}
 		return
 	}
+	nameless := 0
+	for _, d := range dialogs {
+		chat := tgPeerChat(d.peer)
+		if d.name == "" {
+			nameless++
+		}
+		if err := a.store.UpsertChat(ctx, name, chat, d.name, d.group, d.last); err != nil {
+			log.Warnf("Saving chat %s: %v", chat, err)
+		}
+	}
+	if nameless > 0 {
+		log.Infof("Telegram gave no name for %d of %d chats", nameless, len(dialogs))
+	}
+
+	if a.store.GetState(ctx, tgHistoryKey(name)) == "done" {
+		return
+	}
+	limit := a.tgHistory
+	if limit <= 0 {
+		_ = a.store.SetState(ctx, tgHistoryKey(name), "done")
+		return
+	}
 	a.setHistory(0, len(dialogs))
 	log.Infof("Fetching the latest %d messages of %d chats", limit, len(dialogs))
 	for i, d := range dialogs {
 		chat := tgPeerChat(d.peer)
-		if err := a.store.UpsertChat(ctx, name, chat, d.name, d.group, d.last); err != nil {
-			log.Warnf("Saving chat %s: %v", chat, err)
-		}
 		if err := a.tgChatHistory(ctx, api, d, limit); err != nil {
 			if ctx.Err() != nil {
 				return

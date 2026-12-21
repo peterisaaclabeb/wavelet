@@ -42,10 +42,19 @@ func tgUserName(u *tg.User) string {
 	if u == nil {
 		return ""
 	}
+	if u.Deleted {
+		return "Deleted Account" // what Telegram's apps show
+	}
 	if name := strings.TrimSpace(u.FirstName + " " + u.LastName); name != "" {
 		return name
 	}
-	return u.Username
+	if u.Username != "" {
+		return u.Username
+	}
+	if u.Phone != "" {
+		return "+" + u.Phone
+	}
+	return ""
 }
 
 // tgPeerName is a user's or chat's name, from the entities that came with an update ("" when not included).
