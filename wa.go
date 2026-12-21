@@ -577,11 +577,18 @@ const pairBackoff = 20 * time.Minute
 // nobody types soon gets the number rate-limited by WhatsApp.
 const codesPerLink = 4
 
+// isRateLimited tells WhatsApp's "too many requests" answer (429) apart from other errors. (Looking for "429" in
+// the text would also match a phone number or a message ID.)
+func isRateLimited(err error) bool {
+	var iq *whatsmeow.IQError
+	return errors.As(err, &iq) && iq.Code == 429
+}
+
 func (a *waAccount) requestPairCode(phone string) {
 	code, err := a.client().PairPhone(context.Background(), phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
 	ctx := context.Background()
 	if err != nil {
-		if strings.Contains(err.Error(), "429") {
+		if isRateLimited(err) {
 			// Asking again makes the limit last longer: wait before the next request.
 			// Each refusal doubles the wait (20 min, 40, 80… up to 6 hours). Remembered across restarts:
 			// asking again right after a restart would extend the limit.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"wavelet/internal/store"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -462,4 +464,18 @@ func state(t *testing.T, c *Connector, key string) string {
 		t.Fatal(err)
 	}
 	return v
+}
+
+func TestIsRateLimited(t *testing.T) {
+	for err, want := range map[error]bool{
+		whatsmeow.ErrIQRateOverLimit:                                        true,
+		fmt.Errorf("pairing: %w", &whatsmeow.IQError{Code: 429, Text: "x"}): true,
+		&whatsmeow.IQError{Code: 400, Text: "bad-request"}:                  false,
+		errors.New("failed to pair +20 100 429 7788"):                       false,
+		fmt.Errorf("wrapped: %w", whatsmeow.ErrIQBadRequest):                false,
+	} {
+		if got := isRateLimited(err); got != want {
+			t.Errorf("isRateLimited(%v) = %v", err, got)
+		}
+	}
 }
