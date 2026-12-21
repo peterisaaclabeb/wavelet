@@ -351,7 +351,7 @@ func (a *waAccount) saveEvent(ctx context.Context, e *events.Message, live bool)
 	if live {
 		a.log.Infof("%s %s in %s", e.Info.Timestamp.Format("15:04:05"), p.kind, chat)
 		a.log.Debugf("  %s from %s: %q", msg.ID, msg.Sender, short(p.text))
-		a.afterLive(msg, a.log.Warnf)
+		a.afterLive(msg)
 	}
 	return true
 }

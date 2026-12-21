@@ -277,3 +277,36 @@ func TestMediaAndTranscriptsPerAccount(t *testing.T) {
 		}
 	})
 }
+
+// New media in AUTO_DOWNLOAD_CHATS is downloaded in the background; other chats' media waits to be asked for.
+func TestAutoDownload(t *testing.T) {
+	c := connectorOn(t, newSQLiteStore(t))
+	c.autoDownload = set("447700900222@s.whatsapp.net")
+	acct := &fakeAccount{name: "447700900111", network: netWhatsApp}
+	c.accounts = []Account{acct}
+	ctx, cancel := context.WithCancel(context.Background())
+	c.startWorkers(ctx)
+	defer func() { cancel(); c.waitWorkers() }()
+
+	for _, m := range []*Message{
+		{Account: acct.name, Network: netWhatsApp, ChatJID: "447700900222@s.whatsapp.net", ID: "AUTO", Kind: "image", MediaType: "image"},
+		{Account: acct.name, Network: netWhatsApp, ChatJID: "447700900333@s.whatsapp.net", ID: "LATER", Kind: "image", MediaType: "image"},
+		{Account: acct.name, Network: netWhatsApp, ChatJID: "447700900222@s.whatsapp.net", ID: "TEXT", Kind: "text"},
+	} {
+		m.Timestamp = time.Now()
+		if err := c.store.SaveMessage(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+		c.afterLive(m)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !c.media.Has("447700900222@s.whatsapp.net/AUTO.jpg") && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !c.media.Has("447700900222@s.whatsapp.net/AUTO.jpg") {
+		t.Fatal("the auto-download chat's photo wasn't downloaded")
+	}
+	if n := acct.fetches.Load(); n != 1 {
+		t.Errorf("%d downloads, want only the auto-download chat's photo", n)
+	}
+}

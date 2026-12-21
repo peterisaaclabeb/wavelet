@@ -21,6 +21,7 @@ import (
 	"wavelet/internal/config"
 	"wavelet/internal/media"
 	"wavelet/internal/store"
+	"wavelet/internal/transcribe"
 
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	wastore "go.mau.fi/whatsmeow/store"
@@ -118,13 +119,10 @@ func main() {
 		media:     media.New(cfg.MediaDir, cfg.HostMediaDir),
 		sendAllow: setOf(cfg.SendAllow), autoDownload: setOf(cfg.AutoDownload), defaultPhone: accountName(cfg.PairPhone),
 		tgAPIID: cfg.Telegram.APIID, tgAPIHash: cfg.Telegram.APIHash, tgChannels: cfg.Telegram.Channels, tgHistory: cfg.Telegram.History,
-		transcriber:    newTranscriber(cfg.Transcribe.URL, cfg.Transcribe.Model, cfg.Transcribe.APIKey, cfg.Transcribe.Language),
+		transcriber:    transcribe.New(cfg.Transcribe),
 		transcribeAuto: cfg.Transcribe.Auto,
 	}
-	if conn.transcriber != nil {
-		conn.transcribeQueue = make(chan transcribeJob, 500)
-		go conn.runTranscriptions(ctx)
-	}
+	conn.startWorkers(ctx)
 	tgNames, err := st.TGAccounts(ctx)
 	if err != nil {
 		log.Errorf("Telegram accounts: %v", err)
@@ -160,7 +158,7 @@ func main() {
 		if !conn.transcribeAuto {
 			when = "voice notes on request"
 		}
-		log.Infof("Transcribing %s (%s)", when, conn.transcriber.url)
+		log.Infof("Transcribing %s (%s)", when, conn.transcriber.URL())
 	}
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: protect(routes(conn), cfg.AllowedHosts, cfg.APIToken), ReadHeaderTimeout: 10 * time.Second}
@@ -180,6 +178,7 @@ func main() {
 	for _, a := range conn.Accounts() {
 		a.stop()
 	}
+	conn.waitWorkers()
 }
 
 // ---------- HTTP API ----------

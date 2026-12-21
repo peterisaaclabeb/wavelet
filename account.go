@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"wavelet/internal/media"
+	"wavelet/internal/queue"
+	"wavelet/internal/transcribe"
 
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	waLog "go.mau.fi/whatsmeow/util/log"
@@ -53,10 +55,11 @@ type Connector struct {
 	downloads     singleflight.Group // by mediaKey: one fetch for callers asking at once
 
 	// Voice-note transcription (off while transcriber is nil)
-	transcriber     *transcriber
-	transcribeAuto  bool               // TRANSCRIBE_AUTO: transcribe new voice notes as they arrive
-	transcribeQueue chan transcribeJob // new voice notes waiting
-	transcriptions  singleflight.Group // by mediaKey
+	transcriber    *transcribe.Client
+	transcribeAuto bool                 // TRANSCRIBE_AUTO: transcribe new voice notes as they arrive
+	transcribeJobs *queue.Queue[msgRef] // new voice notes waiting (nil: not transcribing them)
+	downloadJobs   *queue.Queue[msgRef] // new media of AUTO_DOWNLOAD_CHATS waiting (nil: none)
+	transcriptions singleflight.Group   // by mediaKey
 
 	// WhatsApp
 	container    *sqlstore.Container // WhatsApp's keys and sessions, one device per account

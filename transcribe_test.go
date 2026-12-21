@@ -5,11 +5,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"strings"
 	"sync"
 	"testing"
 	"time"
+	"wavelet/internal/config"
+	"wavelet/internal/transcribe"
 
 	"github.com/gotd/td/tg"
 	waLog "go.mau.fi/whatsmeow/util/log"
@@ -54,49 +54,6 @@ func (f *fakeWhisper) n() int {
 	return len(f.calls)
 }
 
-func TestTranscriber(t *testing.T) {
-	f := &fakeWhisper{reply: `{"text": "  hello there \n"}`}
-	srv := httptest.NewServer(f)
-	defer srv.Close()
-	dir := t.TempDir()
-	path := dir + "/note.ogg"
-	if err := os.WriteFile(path, []byte("OggS…"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-
-	// whisper.cpp: the file and response_format; no model; language only when set.
-	tr := newTranscriber(srv.URL+"/inference", "", "", "auto")
-	text, err := tr.transcribe(ctx, path)
-	if err != nil || text != "hello there" {
-		t.Fatalf("got %q, %v", text, err)
-	}
-	c := f.calls[0]
-	if c["file"] != "OggS…" || c["filename"] != "note.ogg" || c["response_format"] != "json" || c["model"] != "" ||
-		c["language"] != "" || c["auth"] != "" {
-		t.Fatalf("whisper.cpp request: %v", c)
-	}
-
-	// OpenAI-compatible: model (default whisper-1), language and the key.
-	tr = newTranscriber(srv.URL+"/v1/audio/transcriptions", "", "sk-test", "ar")
-	if _, err := tr.transcribe(ctx, path); err != nil {
-		t.Fatal(err)
-	}
-	c = f.calls[1]
-	if c["model"] != "whisper-1" || c["language"] != "ar" || c["auth"] != "Bearer sk-test" {
-		t.Fatalf("OpenAI request: %v", c)
-	}
-
-	// Errors are reported, with what the server said.
-	f.reply, f.code = `{"error": "failed to read audio"}`, 500
-	if _, err := tr.transcribe(ctx, path); err == nil || !strings.Contains(err.Error(), "failed to read audio") {
-		t.Fatalf("error: %v", err)
-	}
-	if newTranscriber("  ", "", "", "") != nil {
-		t.Fatal("an empty TRANSCRIBE_URL should turn transcription off")
-	}
-}
-
 // A new voice note is transcribed as it arrives; audio files and history wait to be asked; asking again returns the
 // stored text; search finds transcripts.
 func TestTranscribeVoiceNotes(t *testing.T) {
@@ -104,13 +61,12 @@ func TestTranscribeVoiceNotes(t *testing.T) {
 	srv := httptest.NewServer(f)
 	defer srv.Close()
 	c := newTestConnector(t)
-	c.transcriber = newTranscriber(srv.URL+"/inference", "", "", "")
+	c.transcriber = transcribe.New(config.Transcribe{URL: srv.URL + "/inference"})
 	c.transcribeAuto = true
-	c.transcribeQueue = make(chan transcribeJob, 10)
 	c.log = waLog.Noop
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go c.runTranscriptions(ctx)
+	c.startWorkers(ctx)
 
 	a := linkedTG(t, c)
 	a.connected.Store(true)
@@ -166,7 +122,7 @@ func TestTranscribeVoiceNotes(t *testing.T) {
 		t.Fatalf("text message: %v", err)
 	}
 	_ = c.store.SetTranscript(ctx, a.Name(), "tg:100", "2", "")
-	if text, _ := c.Transcribe(ctx, "", "tg:100", "2"); text != noSpeech {
+	if text, _ := c.Transcribe(ctx, "", "tg:100", "2"); text != transcribe.NoSpeech {
 		t.Fatalf("silence: %q", text)
 	}
 	_ = c.store.SetTranscript(ctx, a.Name(), "tg:100", "2", "")
