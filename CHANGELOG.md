@@ -21,6 +21,8 @@ First public release.
   kept only with `TELEGRAM_CHANNELS=true`.
 - After the first login, fetches the latest `TELEGRAM_HISTORY` (200) messages of each chat, with the chats' names.
 - Refreshes chat names at every login; deleted accounts show as "Deleted Account", as in Telegram's apps.
+- Carries on where it stopped if Wavelet restarts during the history fetch; chats with no stored messages (only
+  "joined Telegram" and the like) are not listed; messages you forwarded to Saved Messages count as yours.
 - Downloads media on request (or on arrival with `AUTO_DOWNLOAD_CHATS`), refreshing expired file references.
 - Sends text to `tg:` chats listed in `SEND_ALLOW`.
 - The installers can set it up (they check the API ID and hash), and the MCP tools describe `tg:` chats.

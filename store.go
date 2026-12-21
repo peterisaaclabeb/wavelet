@@ -536,6 +536,9 @@ func (s *Store) ListChats(ctx context.Context, q ChatQuery) ([]Chat, error) {
 	rows, err := s.db.QueryContext(ctx, s.q(`SELECT account, network, jid, name, is_group, last_message_at FROM wa_chats
 		WHERE ($1 = '' OR name ILIKE '%' || $1 || '%' OR jid ILIKE '%' || $1 || '%') AND ($3 = '' OR account = $3)
 		  AND ($4 = '' OR network = $4)
+		  -- Telegram lists chats whose only entries are service messages ("joined Telegram", calls): leave those out.
+		  AND (network <> 'telegram' OR EXISTS (SELECT 1 FROM wa_messages m
+		       WHERE m.account = wa_chats.account AND m.chat_jid = wa_chats.jid))
 		ORDER BY last_message_at IS NULL, last_message_at DESC LIMIT $2`), q.Search, q.Limit, q.Account, q.Network)
 	if err != nil {
 		return nil, err

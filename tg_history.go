@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gotd/td/tg"
@@ -179,8 +180,8 @@ func (a *tgAccount) tgChatHistory(ctx context.Context, api tgHistoryAPI, d tgDia
 }
 
 // fetchHistory runs after every login. It refreshes the chat list (names change, and live updates often come without
-// them): one request per 100 chats. Then, once per account, it fetches each chat's latest messages. That starts again
-// from the beginning if Wavelet stops halfway (messages already stored are just refreshed).
+// them): one request per 100 chats. Then, once per account, it fetches each chat's latest messages. If Wavelet stops
+// halfway, the next login carries on with the chats not fetched yet.
 func (a *tgAccount) fetchHistory(ctx context.Context, api tgHistoryAPI) {
 	name := a.Name()
 	log := a.lg()
@@ -205,7 +206,9 @@ func (a *tgAccount) fetchHistory(ctx context.Context, api tgHistoryAPI) {
 		log.Infof("Telegram gave no name for %d of %d chats", nameless, len(dialogs))
 	}
 
-	if a.store.GetState(ctx, tgHistoryKey(name)) == "done" {
+	// The state is "done", or the chats already fetched ("partial:tg:1,tg:-2,…") when Wavelet stopped halfway.
+	state := a.store.GetState(ctx, tgHistoryKey(name))
+	if state == "done" {
 		return
 	}
 	limit := a.tgHistory
@@ -213,10 +216,26 @@ func (a *tgAccount) fetchHistory(ctx context.Context, api tgHistoryAPI) {
 		_ = a.store.SetState(ctx, tgHistoryKey(name), "done")
 		return
 	}
-	a.setHistory(0, len(dialogs))
-	log.Infof("Fetching the latest %d messages of %d chats", limit, len(dialogs))
-	for i, d := range dialogs {
+	fetched := map[string]bool{}
+	var fetchedList []string
+	if rest, ok := strings.CutPrefix(state, "partial:"); ok && rest != "" {
+		fetchedList = strings.Split(rest, ",")
+		for _, c := range fetchedList {
+			fetched[c] = true
+		}
+	}
+	a.setHistory(len(fetched), len(dialogs))
+	if len(fetched) > 0 {
+		log.Infof("Fetching the latest %d messages of %d chats (%d done before the last restart)", limit, len(dialogs), len(fetched))
+	} else {
+		log.Infof("Fetching the latest %d messages of %d chats", limit, len(dialogs))
+	}
+	done := len(fetched)
+	for _, d := range dialogs {
 		chat := tgPeerChat(d.peer)
+		if fetched[chat] {
+			continue
+		}
 		if err := a.tgChatHistory(ctx, api, d, limit); err != nil {
 			if ctx.Err() != nil {
 				return
@@ -225,7 +244,10 @@ func (a *tgAccount) fetchHistory(ctx context.Context, api tgHistoryAPI) {
 				log.Warnf("History of %s: %v", chat, err) // e.g. a chat we were removed from: carry on
 			}
 		}
-		a.setHistory(i+1, len(dialogs))
+		fetchedList = append(fetchedList, chat)
+		_ = a.store.SetState(ctx, tgHistoryKey(name), "partial:"+strings.Join(fetchedList, ","))
+		done++
+		a.setHistory(done, len(dialogs))
 		sleepCtx(ctx, tgHistoryPause)
 	}
 	if ctx.Err() == nil {

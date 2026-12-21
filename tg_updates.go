@@ -100,6 +100,10 @@ func (a *tgAccount) tgMessage(e tg.Entities, mc tg.MessageClass) (m *Message, ok
 		from = msg.PeerID
 	}
 	m.Sender, m.SenderName = tgPeerChat(from), tgPeerName(e, from)
+	// Messages in your Saved Messages that you forwarded there don't have Out set, but they come from you.
+	if u, ok := from.(*tg.PeerUser); ok && u.UserID == a.self.Load() && a.self.Load() != 0 {
+		m.FromMe = true
+	}
 	if msg.PostAuthor != "" {
 		m.SenderName = msg.PostAuthor
 	}

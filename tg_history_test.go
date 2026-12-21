@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
@@ -173,5 +174,65 @@ func TestTelegramChatNames(t *testing.T) {
 	a.fetchHistory(ctx, f)
 	if got := c.store.ChatName(ctx, a.Name(), "tg:5"); got != "New Name" {
 		t.Fatalf("renamed chat is %q", got)
+	}
+}
+
+// A history fetch that stopped halfway carries on with the chats not fetched yet.
+func TestTelegramHistoryResume(t *testing.T) {
+	tgHistoryPause = 0
+	c := newTestConnector(t)
+	c.tgHistory = 120
+	a := linkedTG(t, c)
+	ctx := context.Background()
+	if err := c.store.SetState(ctx, tgHistoryKey(a.Name()), "partial:tg:100"); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeHistory{flooded: true}
+	a.fetchHistory(ctx, f)
+	if len(f.requests) != 1 {
+		t.Fatalf("%d history requests, want 1 (only the group)", len(f.requests))
+	}
+	if _, ok := f.requests[0].Peer.(*tg.InputPeerChat); !ok {
+		t.Fatalf("fetched %T again", f.requests[0].Peer)
+	}
+	if got := c.store.GetState(ctx, tgHistoryKey(a.Name())); got != "done" {
+		t.Fatalf("state %q", got)
+	}
+}
+
+// Messages in Saved Messages (the chat with yourself) are yours, even forwarded ones without Out set; chats with
+// no stored messages (only "joined Telegram" and the like) aren't listed.
+func TestTelegramSavedMessagesAndEmptyChats(t *testing.T) {
+	c := newTestConnector(t)
+	a := linkedTG(t, c) // self is 42
+	ctx := context.Background()
+	m, ok := a.tgMessage(tg.Entities{}, &tg.Message{ID: 7, PeerID: &tg.PeerUser{UserID: 42}, Message: "note",
+		FwdFrom: tg.MessageFwdHeader{Date: 1}})
+	if !ok || !m.FromMe || m.Sender != "tg:42" {
+		t.Fatalf("saved message: %+v", m)
+	}
+	if m, _ := a.tgMessage(tg.Entities{}, &tg.Message{ID: 8, PeerID: &tg.PeerUser{UserID: 7}, Message: "hi"}); m.FromMe {
+		t.Fatal("someone else's message is from me")
+	}
+
+	if err := c.store.UpsertChat(ctx, a.Name(), "tg:7", "Joined only", false, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	list := func() int {
+		chats, err := c.store.ListChats(ctx, ChatQuery{Network: netTelegram})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(chats)
+	}
+	if n := list(); n != 0 {
+		t.Fatalf("%d chats listed before any message", n)
+	}
+	if err := c.store.SaveMessage(ctx, &Message{Account: a.Name(), ChatJID: "tg:7", ID: "1", Kind: "text", Text: "hi",
+		Timestamp: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if n := list(); n != 1 {
+		t.Fatalf("%d chats listed after a message", n)
 	}
 }
