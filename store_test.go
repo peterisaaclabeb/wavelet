@@ -64,7 +64,7 @@ func testStore(t *testing.T, s *Store) {
 	if err := s.SaveMessage(ctx, &Message{Account: "1", ChatJID: chat, ID: "A", Timestamp: t0, Kind: "image", Text: "photo caption"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetMediaPath(ctx, chat, "B", "123@g.us/B.jpg"); err != nil {
+	if err := s.SetMediaPath(ctx, "1", chat, "B", "123@g.us/B.jpg"); err != nil {
 		t.Fatal(err)
 	}
 

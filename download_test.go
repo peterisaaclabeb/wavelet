@@ -203,3 +203,67 @@ func TestDescribeDownloadError(t *testing.T) {
 		}
 	}
 }
+
+// Telegram numbers the messages of private chats per account: message 5 with user 100 is a different message in
+// each account, with its own file and transcript. A WhatsApp group message seen by two accounts is one message.
+func TestMediaAndTranscriptsPerAccount(t *testing.T) {
+	forEachDB(t, func(t *testing.T, c *Connector) {
+		ctx := context.Background()
+		serve := func(body string) func(context.Context, *Message, *os.File) error {
+			return func(_ context.Context, _ *Message, f *os.File) error { _, err := f.WriteString(body); return err }
+		}
+		tgA := &fakeAccount{name: "tg:447700900001", network: netTelegram, fetch: serve("A-PHOTO")}
+		tgB := &fakeAccount{name: "tg:447700900002", network: netTelegram, fetch: serve("B-PHOTO")}
+		waA := &fakeAccount{name: "447700900001", network: netWhatsApp, fetch: serve("GROUP-PHOTO")}
+		waB := &fakeAccount{name: "447700900002", network: netWhatsApp, fetch: serve("GROUP-PHOTO")}
+		c.accounts = []Account{tgA, tgB, waA, waB}
+		for _, a := range c.accounts {
+			chat := "tg:100"
+			if a.Network() == netWhatsApp {
+				chat = "120363000000000001@g.us"
+			}
+			if err := c.store.SaveMessage(ctx, &Message{Account: a.Name(), Network: a.Network(), ChatJID: chat, ID: "5",
+				Timestamp: time.Now(), Kind: "image", MediaType: "image", Mimetype: "image/jpeg"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		read := func(account, chat string) string {
+			t.Helper()
+			rel, err := c.download(ctx, account, chat, "5")
+			if err != nil {
+				t.Fatalf("download for %s: %v", account, err)
+			}
+			b, _ := os.ReadFile(filepath.Join(c.mediaDir, rel))
+			return string(b)
+		}
+		if got := read(tgA.name, "tg:100"); got != "A-PHOTO" {
+			t.Errorf("account A's photo: %q", got)
+		}
+		if got := read(tgB.name, "tg:100"); got != "B-PHOTO" {
+			t.Errorf("account B's photo: %q, want its own", got)
+		}
+		if got := read(tgA.name, "tg:100"); got != "A-PHOTO" {
+			t.Errorf("account A's photo after B's download: %q", got)
+		}
+		if read(waA.name, "120363000000000001@g.us") != "GROUP-PHOTO" || read(waB.name, "120363000000000001@g.us") != "GROUP-PHOTO" {
+			t.Error("WhatsApp group photo not served to both accounts")
+		}
+		if n := waA.fetches.Load() + waB.fetches.Load(); n != 1 {
+			t.Errorf("the WhatsApp group photo was fetched %d times, want once for both accounts", n)
+		}
+
+		if err := c.store.SetTranscript(ctx, tgA.name, "tg:100", "5", "A's words"); err != nil {
+			t.Fatal(err)
+		}
+		if m, _ := c.store.GetMessage(ctx, tgB.name, "tg:100", "5"); m.Transcript != "" {
+			t.Errorf("account B's message got A's transcript %q", m.Transcript)
+		}
+		if err := c.store.SetTranscript(ctx, waA.name, "120363000000000001@g.us", "5", "group words"); err != nil {
+			t.Fatal(err)
+		}
+		if m, _ := c.store.GetMessage(ctx, waB.name, "120363000000000001@g.us", "5"); m.Transcript != "group words" {
+			t.Errorf("the WhatsApp group message's other copy has transcript %q", m.Transcript)
+		}
+	})
+}

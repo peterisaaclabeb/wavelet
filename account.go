@@ -271,7 +271,7 @@ func (c *Connector) download(ctx context.Context, account, chat, id string) (str
 	if m == nil {
 		return "", fmt.Errorf("message %s not found", id)
 	}
-	lockAny, _ := c.downloading.LoadOrStore(m.ChatJID+"/"+m.ID, &sync.Mutex{})
+	lockAny, _ := c.downloading.LoadOrStore(mediaKey(m), &sync.Mutex{})
 	lock := lockAny.(*sync.Mutex)
 	lock.Lock()
 	defer lock.Unlock()
@@ -279,13 +279,15 @@ func (c *Connector) download(ctx context.Context, account, chat, id string) (str
 	rel := ""
 	if m.MediaPath != "" {
 		rel = m.MediaPath
-	} else if other, _ := c.store.GetMessage(ctx, "", m.ChatJID, m.ID); other != nil && other.MediaPath != "" {
-		rel = other.MediaPath // another account already fetched this group message
+	} else if m.Network == netWhatsApp {
+		if other, _ := c.store.GetMessage(ctx, "", m.ChatJID, m.ID); other != nil && other.MediaPath != "" {
+			rel = other.MediaPath // another account already fetched this group message
+		}
 	}
 	if rel != "" {
 		if _, err := os.Stat(filepath.Join(c.mediaDir, rel)); err == nil {
 			if m.MediaPath == "" {
-				_ = c.store.SetMediaPath(ctx, m.ChatJID, m.ID, rel)
+				_ = c.store.SetMediaPath(ctx, m.Account, m.ChatJID, m.ID, rel)
 			}
 			return rel, nil
 		}
@@ -297,7 +299,7 @@ func (c *Connector) download(ctx context.Context, account, chat, id string) (str
 	if a == nil {
 		return "", fmt.Errorf("not connected to %s (no linked account is connected)", networkLabel(networkOf(m.Account)))
 	}
-	rel = filepath.ToSlash(filepath.Join(safe(m.ChatJID), safe(m.ID)+extFor(m.Mimetype, m.FileName, m.MediaType)))
+	rel = mediaPath(m)
 	full := filepath.Join(c.mediaDir, rel)
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return "", err
@@ -320,10 +322,29 @@ func (c *Connector) download(ctx context.Context, account, chat, id string) (str
 	if err != nil {
 		return "", err
 	}
-	if err := c.store.SetMediaPath(ctx, m.ChatJID, m.ID, rel); err != nil {
+	if err := c.store.SetMediaPath(ctx, m.Account, m.ChatJID, m.ID, rel); err != nil {
 		return "", err
 	}
 	return rel, nil
+}
+
+// mediaKey names a message's media: one file per WhatsApp message whichever account saw it, one per account's copy
+// on Telegram (see sameMessage).
+func mediaKey(m *Message) string {
+	if m.Network == netWhatsApp {
+		return m.ChatJID + "/" + m.ID
+	}
+	return m.Account + "/" + m.ChatJID + "/" + m.ID
+}
+
+// mediaPath is where a message's media is saved, inside the media folder: <chat>/<id>.<ext> for WhatsApp,
+// <account>/<chat>/<id>.<ext> for Telegram, whose message IDs repeat across accounts.
+func mediaPath(m *Message) string {
+	name := safe(m.ID) + extFor(m.Mimetype, m.FileName, m.MediaType)
+	if m.Network == netWhatsApp {
+		return filepath.ToSlash(filepath.Join(safe(m.ChatJID), name))
+	}
+	return filepath.ToSlash(filepath.Join(safe(m.Account), safe(m.ChatJID), name))
 }
 
 // copyInto copies src (from its start) to path through a temp file and a rename, so a half-written file never

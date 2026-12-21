@@ -454,16 +454,20 @@ func (s *Store) DeleteMessage(ctx context.Context, account, chat, id string) err
 	return err
 }
 
-// SetTranscript records a voice note's text, on each account's copy of the message.
-func (s *Store) SetTranscript(ctx context.Context, chat, id, text string) error {
-	_, err := s.db.ExecContext(ctx, s.q(`UPDATE wa_messages SET transcript = $3 WHERE chat_jid = $1 AND id = $2`), chat, id, text)
+// SetTranscript records a voice note's text, on every copy of the message (see sameMessage).
+func (s *Store) SetTranscript(ctx context.Context, account, chat, id, text string) error {
+	_, err := s.db.ExecContext(ctx, s.q(`UPDATE wa_messages SET transcript = $4 WHERE `+sameMessage), account, chat, id, text)
 	return err
 }
 
-// SetMediaPath records a downloaded file. Media is shared: a message seen by several accounts (a group they are all
-// in) has one file, recorded on each copy.
-func (s *Store) SetMediaPath(ctx context.Context, chat, id, path string) error {
-	_, err := s.db.ExecContext(ctx, s.q(`UPDATE wa_messages SET media_path = $3 WHERE chat_jid = $1 AND id = $2`), chat, id, path)
+// sameMessage matches every stored copy of message ($1 account, $2 chat, $3 id). A WhatsApp message ID is unique,
+// so a group message seen by several accounts is one message with one file. Telegram numbers the messages of
+// private chats and basic groups per account, so there only the account's own copy is the same message.
+const sameMessage = `chat_jid = $2 AND id = $3 AND (network = 'whatsapp' OR account = $1)`
+
+// SetMediaPath records a downloaded file, on every copy of the message (see sameMessage).
+func (s *Store) SetMediaPath(ctx context.Context, account, chat, id, path string) error {
+	_, err := s.db.ExecContext(ctx, s.q(`UPDATE wa_messages SET media_path = $4 WHERE `+sameMessage), account, chat, id, path)
 	return err
 }
 

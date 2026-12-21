@@ -21,7 +21,9 @@ third-party service sits between you and WhatsApp or Telegram.
 - **Nothing silently disappears.** Every message is stored, including kinds Wavelet doesn't understand yet
   (`kind = "other:<field>"`), with its raw data so media can still be downloaded later. Edits and deletions are
   recorded.
-- **One file per message.** Media is saved as `media/<chat>/<message id>.<ext>`, so nothing overwrites anything.
+- **One file per message.** Media is saved as `media/<chat>/<message id>.<ext>` (Telegram:
+  `media/<account>/<chat>/<message id>.<ext>`, since its message IDs repeat across accounts), so nothing overwrites
+  anything.
 - **Auto-download** for the chats you choose (WhatsApp removes old media from its servers after a while).
 - **Locked sending.** It can only send to chats you list in `SEND_ALLOW`; with the list empty, sending is off.
 - **Your choice of database:** SQLite (one file, nothing to install; the default) or PostgreSQL.

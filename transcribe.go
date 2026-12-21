@@ -130,7 +130,7 @@ func (c *Connector) Transcribe(ctx context.Context, account, chat, id string) (s
 	if c.transcriber == nil {
 		return "", errTranscribeOff
 	}
-	lockAny, _ := c.transcribing.LoadOrStore(m.ChatJID+"/"+m.ID, &sync.Mutex{})
+	lockAny, _ := c.transcribing.LoadOrStore(mediaKey(m), &sync.Mutex{})
 	lock := lockAny.(*sync.Mutex)
 	lock.Lock()
 	defer lock.Unlock()
@@ -149,7 +149,7 @@ func (c *Connector) Transcribe(ctx context.Context, account, chat, id string) (s
 	if text == "" {
 		text = noSpeech
 	}
-	if err := c.store.SetTranscript(ctx, m.ChatJID, m.ID, text); err != nil {
+	if err := c.store.SetTranscript(ctx, m.Account, m.ChatJID, m.ID, text); err != nil {
 		return "", err
 	}
 	return text, nil

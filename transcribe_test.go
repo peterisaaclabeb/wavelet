@@ -165,11 +165,11 @@ func TestTranscribeVoiceNotes(t *testing.T) {
 	if _, err := c.Transcribe(ctx, "", "tg:100", "3"); err != errNotAudio {
 		t.Fatalf("text message: %v", err)
 	}
-	_ = c.store.SetTranscript(ctx, "tg:100", "2", "")
+	_ = c.store.SetTranscript(ctx, a.Name(), "tg:100", "2", "")
 	if text, _ := c.Transcribe(ctx, "", "tg:100", "2"); text != noSpeech {
 		t.Fatalf("silence: %q", text)
 	}
-	_ = c.store.SetTranscript(ctx, "tg:100", "2", "")
+	_ = c.store.SetTranscript(ctx, a.Name(), "tg:100", "2", "")
 	c.transcriber = nil
 	if _, err := c.Transcribe(ctx, "", "tg:100", "2"); err != errTranscribeOff {
 		t.Fatalf("off: %v", err)
