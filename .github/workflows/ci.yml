@@ -22,9 +22,15 @@ jobs:
       - run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - run: go vet ./...
       - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-      - run: go test -race -count=1 ./...
+      - run: go test -race -count=1 -coverprofile=cover.out ./...
         env:
           TEST_POSTGRES_URL: postgres://postgres:test@localhost:5432/wavelet_test?sslmode=disable
+      # Coverage may only go up: raise the floor as tests are added.
+      - name: Coverage floor (63%)
+        run: |
+          total=$(go tool cover -func=cover.out | awk '/^total:/ { sub("%", "", $3); print $3 }')
+          echo "Test coverage: $total%"
+          awk -v t="$total" 'BEGIN { exit !(t >= 63) }' || { echo "Coverage fell below 63%"; exit 1; }
       - run: docker build -t wavelet .
   installers:
     runs-on: ubuntu-latest
