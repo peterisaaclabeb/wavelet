@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -426,5 +427,64 @@ func TestInitReportsDatabaseErrors(t *testing.T) {
 	}
 	if _, err := New(db, dialect).GetState(context.Background(), "k"); err == nil {
 		t.Fatal("GetState on a closed database returned no error")
+	}
+}
+
+func TestGetChatAndEachMessage(t *testing.T) {
+	for name, url := range map[string]func(testing.TB) string{"sqlite": storetest.SQLiteURL, "postgres": storetest.PostgresURL} {
+		t.Run(name, func(t *testing.T) {
+			db, dialect, err := OpenDatabase(url(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			s, ctx := New(db, dialect), context.Background()
+			if err := s.Init(ctx, ""); err != nil {
+				t.Fatal(err)
+			}
+			t0 := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+			group := "120363000000000000@g.us"
+			for _, acct := range []string{"1", "2"} { // a group both accounts are in
+				if err := s.UpsertChat(ctx, acct, group, "Family", true, t0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i := range 5 {
+				m := &core.Message{Account: "1", Network: core.WhatsApp, ChatJID: group, ID: fmt.Sprint("M", 4-i),
+					Timestamp: t0.Add(-time.Duration(i) * time.Hour), Kind: "text"}
+				if err := s.SaveMessage(ctx, m); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if c, err := s.GetChat(ctx, "2", group); err != nil || c == nil || c.Account != "2" || c.Name != "Family" || !c.IsGroup {
+				t.Errorf("GetChat with its account: %+v, %v", c, err)
+			}
+			if _, err := s.GetChat(ctx, "", group); !errors.Is(err, core.ErrAmbiguous) {
+				t.Errorf("GetChat of a shared chat without its account: %v", err)
+			}
+			if c, err := s.GetChat(ctx, "", "nobody@s.whatsapp.net"); c != nil || err != nil {
+				t.Errorf("GetChat of no chat: %+v, %v", c, err)
+			}
+
+			var ids []string
+			if err := s.EachMessage(ctx, "1", group, func(m core.Message) error { ids = append(ids, m.ID); return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Join(ids, ",") != "M0,M1,M2,M3,M4" {
+				t.Errorf("EachMessage order: %v", ids)
+			}
+			stop := errors.New("stop")
+			n := 0
+			if err := s.EachMessage(ctx, "1", group, func(core.Message) error { n++; return stop }); err != stop || n != 1 {
+				t.Errorf("EachMessage didn't stop at the first error: %v after %d", err, n)
+			}
+			if m, err := s.OldestMessage(ctx, "1", group); err != nil || m == nil || m.ID != "M0" {
+				t.Errorf("OldestMessage: %+v, %v", m, err)
+			}
+			if m, err := s.OldestMessage(ctx, "2", group); err != nil || m != nil {
+				t.Errorf("OldestMessage of an empty chat: %+v, %v", m, err)
+			}
+		})
 	}
 }

@@ -92,6 +92,9 @@ func (a *waAccount) Status() AccountStatus {
 	}
 	a.mu.Lock()
 	s.WaitingQR = !s.Linked && a.lastQR != "" && a.pairPhone == ""
+	if s.WaitingQR {
+		s.QR = a.lastQR
+	}
 	s.PairPaused = !s.Linked && s.PairCode == "" && a.pairPhone != "" && a.codesLeft.Load() <= 0
 	if !s.Linked && time.Now().Before(a.pairWait) {
 		s.PairRetry = a.pairWait.Format(time.RFC3339)
@@ -576,6 +579,30 @@ const pairBackoff = 20 * time.Minute
 // `wavelet link` is run again. Codes are only asked for after link/relink, never on their own: asking for codes
 // nobody types soon gets the number rate-limited by WhatsApp.
 const codesPerLink = 4
+
+// waHistoryBatch is the most messages one on-demand history request asks the phone for.
+const waHistoryBatch = 50
+
+// fetchOlder asks the phone for messages of chat older than oldest. They arrive later, as a history sync, and are
+// stored then. WhatsApp only sends history older than a message the device has.
+func (a *waAccount) fetchOlder(ctx context.Context, chat string, oldest *Message, count int) (HistoryResult, error) {
+	if oldest == nil {
+		return HistoryResult{}, errors.New("no message of this chat is stored yet: WhatsApp only sends history older than a message Wavelet has")
+	}
+	jid, err := types.ParseJID(chat)
+	if err != nil {
+		return HistoryResult{}, err
+	}
+	count = min(count, waHistoryBatch)
+	info := &types.MessageInfo{MessageSource: types.MessageSource{Chat: jid, IsFromMe: oldest.FromMe}, ID: oldest.ID,
+		Timestamp: oldest.Timestamp}
+	cl := a.client()
+	if _, err := cl.SendPeerMessage(ctx, cl.BuildHistorySyncRequest(info, count)); err != nil {
+		return HistoryResult{}, fmt.Errorf("asking the phone for older messages: %w", err)
+	}
+	a.log.Infof("Asked the phone for %d messages of %s older than %s", count, chat, oldest.ID)
+	return HistoryResult{Requested: count}, nil
+}
 
 // isRateLimited tells WhatsApp's "too many requests" answer (429) apart from other errors. (Looking for "429" in
 // the text would also match a phone number or a message ID.)

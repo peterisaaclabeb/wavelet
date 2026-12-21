@@ -34,6 +34,8 @@ type Account interface {
 	send(ctx context.Context, chat, text string) (*Message, error)
 	// fetchMedia writes the media of m (a message with a media type) to f.
 	fetchMedia(ctx context.Context, m *Message, f *os.File) error
+	// fetchOlder gets up to count messages of chat older than oldest (nil: the latest ones) and stores them.
+	fetchOlder(ctx context.Context, chat string, oldest *Message, count int) (HistoryResult, error)
 	// unlink logs the account out of its network and stops it; the Connector then forgets it.
 	// The warning says what couldn't be done (the account is still removed here).
 	unlink(ctx context.Context) (warning string, err error)
@@ -43,17 +45,20 @@ type Account interface {
 
 // Connector runs every account and holds what they share: the database, settings and media folder.
 type Connector struct {
-	base          context.Context // ends when the server stops
-	store         *Store
-	log           waLog.Logger
-	dbName        string // "PostgreSQL" or "SQLite"
-	deviceName    string // DEVICE_NAME
-	tokenRequired bool   // API_TOKEN is set
-	media         media.Dir
-	sendAllow     map[string]bool    // chats we may send to (from any account); empty = nobody
-	autoDownload  map[string]bool    // chats whose media is downloaded as it arrives (in any account)
-	startLoop     func(loop func())  // starts an account's connection loop (nil: in a goroutine; tests: not at all)
-	downloads     singleflight.Group // by mediaKey: one fetch for callers asking at once
+	base                          context.Context // ends when the server stops
+	store                         *Store
+	log                           waLog.Logger
+	dbName                        string // "PostgreSQL" or "SQLite"
+	deviceName                    string // DEVICE_NAME
+	tokenRequired                 bool   // API_TOKEN is set
+	media                         media.Dir
+	listsMu                       sync.RWMutex       // guards the two lists below, which can change while running (see settings.go)
+	sendAllow                     map[string]bool    // chats we may send to (from any account); empty = nobody
+	autoDownload                  map[string]bool    // chats whose media is downloaded as it arrives (in any account)
+	envSendAllow, envAutoDownload map[string]bool    // the lists in wavelet.env, for a reset…
+	envKept                       bool               // …once kept
+	startLoop                     func(loop func())  // starts an account's connection loop (nil: in a goroutine; tests: not at all)
+	downloads                     singleflight.Group // by mediaKey: one fetch for callers asking at once
 
 	// Voice-note transcription (off while transcriber is nil)
 	transcriber    *transcribe.Client
@@ -196,7 +201,7 @@ func (c *Connector) Send(ctx context.Context, account, to, text string) (*Messag
 	if err != nil {
 		return nil, err
 	}
-	if !c.sendAllow[chat] {
+	if !c.mayMessage(chat) {
 		return nil, errNotAllowed
 	}
 	if strings.TrimSpace(text) == "" {

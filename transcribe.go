@@ -89,16 +89,15 @@ func (c *Connector) startWorkers(ctx context.Context) {
 		})
 		c.transcribeJobs.Start(ctx, 1)
 	}
-	if len(c.autoDownload) > 0 {
-		c.downloadJobs = queue.New(1000, func(ctx context.Context, j msgRef) {
-			jctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-			defer cancel()
-			if _, err := c.Download(jctx, j.account, j.chat, j.id); err != nil && ctx.Err() == nil {
-				c.log.Warnf("Auto-download of %s in %s failed: %v", j.id, j.chat, err)
-			}
-		})
-		c.downloadJobs.Start(ctx, 4)
-	}
+	// AUTO_DOWNLOAD_CHATS can change while running, so the downloaders run even while it is empty.
+	c.downloadJobs = queue.New(1000, func(ctx context.Context, j msgRef) {
+		jctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		defer cancel()
+		if _, err := c.Download(jctx, j.account, j.chat, j.id); err != nil && ctx.Err() == nil {
+			c.log.Warnf("Auto-download of %s in %s failed: %v", j.id, j.chat, err)
+		}
+	})
+	c.downloadJobs.Start(ctx, 4)
 }
 
 func (c *Connector) waitWorkers() {
@@ -110,7 +109,7 @@ func (c *Connector) waitWorkers() {
 // notes for transcription.
 func (c *Connector) afterLive(m *Message) {
 	ref := msgRef{m.Account, m.ChatJID, m.ID}
-	if m.MediaType != "" && c.autoDownload[m.ChatJID] && !c.downloadJobs.Add(ref) {
+	if m.MediaType != "" && c.autoDownloads(m.ChatJID) && !c.downloadJobs.Add(ref) {
 		c.log.Warnf("Too many downloads waiting: skipping %s (download it later on request)", m.ID)
 	}
 	if m.Kind == "voice" && c.transcribeJobs != nil && !c.transcribeJobs.Add(ref) {

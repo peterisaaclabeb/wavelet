@@ -33,7 +33,7 @@ func protect(h http.Handler, allowedHosts []string, token string) http.Handler {
 			writeJSON(w, 401, map[string]string{"error": "missing or wrong API token"})
 			return
 		}
-		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/") &&
+		if (r.Method == http.MethodPost || r.Method == http.MethodPatch) && strings.HasPrefix(r.URL.Path, "/api/") &&
 			!strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 			writeJSON(w, 415, map[string]string{"error": "send JSON with Content-Type: application/json"})
 			return
@@ -169,19 +169,7 @@ func routes(c *Connector) http.Handler {
 		reply(w, chats, err)
 	})
 	mux.HandleFunc("GET /api/messages", func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		mq := MessageQuery{Account: accountName(q.Get("account")), Network: q.Get("network"), Chat: q.Get("chat"), Search: q.Get("q"), Newest: q.Get("order") == "newest"}
-		mq.Limit, _ = strconv.Atoi(q.Get("limit"))
-		var err error
-		if mq.After, err = parseTime(q.Get("after")); err == nil {
-			mq.Before, err = parseTime(q.Get("before"))
-		}
-		if err != nil {
-			writeJSON(w, 400, map[string]string{"error": err.Error()})
-			return
-		}
-		msgs, err := c.store.ListMessages(r.Context(), mq)
-		reply(w, msgs, err)
+		listMessages(w, r, c, r.URL.Query())
 	})
 	// Body: {"chat": "...", "id": "...", "account": "..."}; the old bridge's {"chat_jid", "message_id"} also works.
 	mux.HandleFunc("POST /api/download", func(w http.ResponseWriter, r *http.Request) {
@@ -239,6 +227,7 @@ func routes(c *Connector) http.Handler {
 		}
 		writeJSON(w, 200, map[string]any{"success": true, "id": m.ID, "account": m.Account})
 	})
+	chatRoutes(mux, c)
 	mux.Handle("/mcp", mcpHandler(c))
 	return mux
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -134,15 +135,16 @@ func (a *tgAccount) tgDialogs(ctx context.Context, api tgHistoryAPI) ([]tgDialog
 	return out, nil
 }
 
-// tgChatHistory fetches up to limit of a chat's latest messages, newest first, and stores them.
-func (a *tgAccount) tgChatHistory(ctx context.Context, api tgHistoryAPI, d tgDialog, limit int) error {
-	offset, got := 0, 0
+// tgChatHistory fetches up to limit of a chat's messages older than message before (0: its latest ones), newest
+// first, and stores them. It returns how many it stored.
+func (a *tgAccount) tgChatHistory(ctx context.Context, api tgHistoryAPI, peer tg.InputPeerClass, before, limit int) (int, error) {
+	offset, got, stored := before, 0, 0
 	for got < limit {
 		n := min(100, limit-got)
-		req := &tg.MessagesGetHistoryRequest{Peer: d.input, OffsetID: offset, Limit: n}
+		req := &tg.MessagesGetHistoryRequest{Peer: peer, OffsetID: offset, Limit: n}
 		res, err := tgCall(ctx, func() (tg.MessagesMessagesClass, error) { return api.MessagesGetHistory(ctx, req) })
 		if err != nil {
-			return err
+			return stored, err
 		}
 		var msgs []tg.MessageClass
 		var e tg.Entities
@@ -158,8 +160,9 @@ func (a *tgAccount) tgChatHistory(ctx context.Context, api tgHistoryAPI, d tgDia
 		for _, mc := range msgs {
 			if m, ok := a.tgMessage(e, mc); ok {
 				if err := a.store.SaveMessage(ctx, m); err != nil {
-					return err
+					return stored, err
 				}
+				stored++
 			}
 			if id := mc.GetID(); offset == 0 || id < offset {
 				offset = id
@@ -171,7 +174,25 @@ func (a *tgAccount) tgChatHistory(ctx context.Context, api tgHistoryAPI, d tgDia
 		}
 		sleepCtx(ctx, a.historyPause)
 	}
-	return nil
+	return stored, nil
+}
+
+// fetchOlder gets older messages of one chat on request (see Connector.FetchOlder).
+func (a *tgAccount) fetchOlder(ctx context.Context, chat string, oldest *Message, count int) (HistoryResult, error) {
+	api, _ := a.rpc().(tgHistoryAPI)
+	if api == nil {
+		return HistoryResult{}, mark(errors.New("not connected to Telegram"), errNotConnected)
+	}
+	peer, err := a.tgInputPeerFor(ctx, chat)
+	if err != nil {
+		return HistoryResult{}, err
+	}
+	before := 0
+	if oldest != nil {
+		before, _ = strconv.Atoi(oldest.ID)
+	}
+	n, err := a.tgChatHistory(ctx, api, peer, before, count)
+	return HistoryResult{Fetched: n}, err
 }
 
 // fetchHistory runs after every login. It refreshes the chat list (names change, and live updates often come without
@@ -235,7 +256,7 @@ func (a *tgAccount) fetchHistory(ctx context.Context, api tgHistoryAPI) {
 		if fetched[chat] {
 			continue
 		}
-		if err := a.tgChatHistory(ctx, api, d, limit); err != nil {
+		if _, err := a.tgChatHistory(ctx, api, d.input, 0, limit); err != nil {
 			if ctx.Err() != nil {
 				return
 			}

@@ -506,19 +506,60 @@ const msgCols = `chat_jid, id, sender, sender_name, from_me, ts, kind, text, med
 
 const selectCols = msgCols + `, account, network, transcript`
 
+func scanMessage(rows *sql.Rows) (core.Message, error) {
+	var m core.Message
+	err := rows.Scan(&m.ChatJID, &m.ID, &m.Sender, &m.SenderName, &m.FromMe, &timeScanner{t: &m.Timestamp},
+		&m.Kind, &m.Text, &m.MediaType, &m.Mimetype, &m.FileName, &m.FileLength, &m.AlbumParent, &m.QuotedID,
+		&m.Forwarded, &m.Edited, &m.Deleted, &m.MediaPath, &m.Raw, &m.Account, &m.Network, &m.Transcript)
+	return m, err
+}
+
 func scanMessages(rows *sql.Rows) ([]core.Message, error) {
 	defer rows.Close()
 	out := []core.Message{}
 	for rows.Next() {
-		var m core.Message
-		if err := rows.Scan(&m.ChatJID, &m.ID, &m.Sender, &m.SenderName, &m.FromMe, &timeScanner{t: &m.Timestamp},
-			&m.Kind, &m.Text, &m.MediaType, &m.Mimetype, &m.FileName, &m.FileLength, &m.AlbumParent, &m.QuotedID,
-			&m.Forwarded, &m.Edited, &m.Deleted, &m.MediaPath, &m.Raw, &m.Account, &m.Network, &m.Transcript); err != nil {
+		m, err := scanMessage(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// EachMessage calls fn with every message of one account's chat, oldest first, without holding them all in memory.
+// It stops at fn's first error and returns it.
+func (s *Store) EachMessage(ctx context.Context, account, chat string, fn func(core.Message) error) error {
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+selectCols+` FROM wa_messages
+		WHERE account = $1 AND chat_jid = $2 ORDER BY ts, id`), account, chat)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return err
+		}
+		if err := fn(m); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// OldestMessage is the oldest stored message of one account's chat (nil when there is none).
+func (s *Store) OldestMessage(ctx context.Context, account, chat string) (*core.Message, error) {
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT `+selectCols+` FROM wa_messages
+		WHERE account = $1 AND chat_jid = $2 ORDER BY ts, id LIMIT 1`), account, chat)
+	if err != nil {
+		return nil, err
+	}
+	ms, err := scanMessages(rows)
+	if err != nil || len(ms) == 0 {
+		return nil, err
+	}
+	return &ms[0], nil
 }
 
 // GetMessage finds a message by id; chat and account narrow it down when given ("" = any). Copies of one WhatsApp
@@ -580,6 +621,29 @@ func (s *Store) ListChats(ctx context.Context, q core.ChatQuery) ([]core.Chat, e
 	if err != nil {
 		return nil, err
 	}
+	return scanChats(rows)
+}
+
+// GetChat finds a chat by its ID; account narrows it down ("" = any). A chat that several accounts share needs the
+// account (else core.ErrAmbiguous). It returns nil when there is no such chat.
+func (s *Store) GetChat(ctx context.Context, account, jid string) (*core.Chat, error) {
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT account, network, jid, name, is_group, last_message_at FROM wa_chats
+		WHERE jid = $1 AND ($2 = '' OR account = $2) ORDER BY account LIMIT 2`), jid, account)
+	if err != nil {
+		return nil, err
+	}
+	chats, err := scanChats(rows)
+	switch {
+	case err != nil || len(chats) == 0:
+		return nil, err
+	case len(chats) > 1:
+		return nil, core.Mark(fmt.Errorf("chat %s is in several accounts (%s, %s…): say which account", jid,
+			chats[0].Account, chats[1].Account), core.ErrAmbiguous)
+	}
+	return &chats[0], nil
+}
+
+func scanChats(rows *sql.Rows) ([]core.Chat, error) {
 	defer rows.Close()
 	out := []core.Chat{}
 	for rows.Next() {

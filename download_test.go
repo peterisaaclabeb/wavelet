@@ -28,6 +28,7 @@ type fakeAccount struct {
 	sent     []string // "chat: text"
 	relinked int
 	unlinked bool
+	history  []string // fetchOlder calls: "chat before \"id\": count"
 }
 
 func (a *fakeAccount) Name() string    { return a.name }
@@ -38,6 +39,17 @@ func (a *fakeAccount) Status() AccountStatus {
 	return AccountStatus{Account: a.name, Network: a.network, Linked: true, Connected: true}
 }
 func (a *fakeAccount) stop() {}
+
+func (a *fakeAccount) fetchOlder(_ context.Context, chat string, oldest *Message, count int) (HistoryResult, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	from := ""
+	if oldest != nil {
+		from = oldest.ID
+	}
+	a.history = append(a.history, fmt.Sprintf("%s before %q: %d", chat, from, count))
+	return HistoryResult{Requested: count}, nil
+}
 func (a *fakeAccount) Relink(context.Context) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()

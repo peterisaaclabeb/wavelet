@@ -58,6 +58,18 @@ type DownloadOut struct {
 	Files []DownloadItem `json:"files"`
 }
 
+type GetMessageIn struct {
+	Account string `json:"account,omitempty" jsonschema:"account the message is in (needed for Telegram when several Telegram accounts share the chat)"`
+	Chat    string `json:"chat,omitempty" jsonschema:"chat ID (give it: Telegram message ids repeat across chats)"`
+	ID      string `json:"id" jsonschema:"the message id"`
+}
+
+type FetchOlderIn struct {
+	Account string `json:"account,omitempty" jsonschema:"account the chat is in; needed when several accounts have the chat"`
+	Chat    string `json:"chat" jsonschema:"chat ID"`
+	Count   int    `json:"count,omitempty" jsonschema:"how many older messages (default 50; WhatsApp sends up to 50 at a time)"`
+}
+
 type SendIn struct {
 	Account string `json:"account,omitempty" jsonschema:"account to send from (a WhatsApp number, or tg:<number> on Telegram); needed when several are linked on that network"`
 	To      string `json:"to" jsonschema:"WhatsApp chat JID or phone number with country code, or a Telegram chat such as tg:123; only allowed chats work"`
@@ -82,7 +94,7 @@ func mcpHandler(c *Connector) http.Handler {
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, Status, error) {
 			s := c.Status()
 			for i := range s.Accounts {
-				s.Accounts[i].LoginURL = "" // logging in stays with the person: no login links over MCP
+				s.Accounts[i].LoginURL, s.Accounts[i].QR = "", "" // logging in stays with the person: no login codes over MCP
 			}
 			return nil, s, nil
 		})
@@ -105,6 +117,20 @@ func mcpHandler(c *Connector) http.Handler {
 			}
 			msgs, err := c.store.ListMessages(ctx, q)
 			return nil, ListMessagesOut{Messages: msgs}, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "get_message", Description: "One message by its id (and chat)."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in GetMessageIn) (*mcp.CallToolResult, *Message, error) {
+			m, err := c.Message(ctx, in.Account, in.Chat, in.ID)
+			return nil, m, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "fetch_older_messages", Description: "Fetch a chat's messages from before the oldest " +
+		"one stored. Telegram answers at once (fetched). WhatsApp asks the phone, which must be online, and the messages " +
+		"arrive a little later (requested): list_messages again after a minute."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in FetchOlderIn) (*mcp.CallToolResult, HistoryResult, error) {
+			res, err := c.FetchOlder(ctx, in.Account, in.Chat, in.Count)
+			return nil, res, err
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "download_media", Description: "Download the media of one or more messages. Returns a local file path per message (each message gets its own file)."},

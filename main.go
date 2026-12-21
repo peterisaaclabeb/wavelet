@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -127,6 +126,9 @@ func serve(ctx context.Context, cfg config.Config, log waLog.Logger) error {
 		transcriber:    transcribe.New(cfg.Transcribe),
 		transcribeAuto: cfg.Transcribe.Auto,
 	}
+	if err := conn.loadSettings(ctx); err != nil {
+		return fmt.Errorf("settings changed over the API: %w", err)
+	}
 	conn.startWorkers(ctx)
 	tgNames, err := st.TGAccounts(ctx)
 	if err != nil {
@@ -186,36 +188,4 @@ func serve(ctx context.Context, cfg config.Config, log waLog.Logger) error {
 	conn.stop()
 	log.Infof("Stopped")
 	return failed
-}
-
-// ---------- HTTP API ----------
-
-func (c *Connector) Status() Status {
-	s := Status{Accounts: []AccountStatus{}, Database: c.dbName, SendAllow: len(c.sendAllow), AutoChats: len(c.autoDownload),
-		Version: version, ServerTime: time.Now().Format(time.RFC3339)}
-	allUp := true
-	for _, a := range c.Accounts() {
-		as := a.Status()
-		s.Accounts = append(s.Accounts, as)
-		if as.Linked {
-			s.Linked = true
-			allUp = allUp && as.Connected
-		}
-	}
-	s.Connected = s.Linked && allUp
-	return s
-}
-
-func (c *Connector) Settings() Settings {
-	keys := func(m map[string]bool) []string {
-		out := []string{}
-		for k := range m {
-			out = append(out, k)
-		}
-		slices.Sort(out)
-		return out
-	}
-	return Settings{Database: c.dbName, DeviceName: c.deviceName, SendAllow: keys(c.sendAllow),
-		AutoDownloadChats: keys(c.autoDownload), MediaDir: c.media.Shown(), TokenRequired: c.tokenRequired, Telegram: c.tgAPIID != 0,
-		Transcribe: c.transcribeMode()}
 }

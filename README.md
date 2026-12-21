@@ -221,9 +221,12 @@ claude mcp add --transport http wavelet http://127.0.0.1:8780/mcp -s user
 | `list_messages` | Messages of a chat (or all), by time range, text or `account`; captions and album links included |
 | `download_media` | Downloads the photos, videos and documents of given messages; returns file paths |
 | `transcribe` | The text of given voice notes or audio files (transcribed first if needed; see [Voice notes](#voice-notes)) |
+| `get_message` | One message by its ID |
+| `fetch_older_messages` | Fetches a chat's messages from before the oldest stored one (Telegram at once; WhatsApp from the phone, a little later) |
 | `send_message` | Sends text, only to chats in `SEND_ALLOW`; `account` picks the number to send from |
 
-Linking and unlinking accounts is deliberately not offered over MCP: use the CLI or the HTTP API.
+Linking and unlinking accounts, and changing `SEND_ALLOW`, are deliberately not offered over MCP: use the CLI or
+the HTTP API.
 
 Try asking: *"What did the supplier group post today? Download the photos and list the prices from the captions."*
 
@@ -235,7 +238,8 @@ quality score before installing it.
 
 ## HTTP API
 
-All JSON. Times are ISO 8601 (`2026-12-17T20:25:00+02:00`).
+All JSON. Times are ISO 8601 (`2026-12-17T20:25:00+02:00`). The full reference, with every field, status code and
+more examples, is [docs/api.md](docs/api.md).
 
 **Service and accounts**
 
@@ -244,23 +248,31 @@ All JSON. Times are ISO 8601 (`2026-12-17T20:25:00+02:00`).
 | `GET /api/health` | | `{"ok": true, "version": "..."}` |
 | `GET /api/status` | | `connected` (every linked account is), `linked` (any is), `accounts`, `database`, `version` |
 | `GET /api/settings` | | the settings in effect (no token or password) |
-| `GET /api/accounts` | | accounts: `account`, `network`, `device`, `push_name`, `connected`, `linked`, `linking`, `pair_code`, `pair_code_after`, `pair_paused`; for Telegram logins also `login_url`, `waiting_for_code`, `code_sent_via`, `waiting_for_password`, `password_hint`, `error`, and `history` while older messages are being fetched |
+| `PATCH /api/settings` | `{"send_allow": [...], "auto_download_chats": [...]}` | changes those lists while running (kept until `POST /api/settings/reset`) |
+| `GET /api/accounts` | | accounts: `account`, `network`, `device`, `push_name`, `connected`, `linked`, `linking`, `pair_code`, `qr`, `pair_code_after`, `pair_paused`; for Telegram logins also `login_url`, `waiting_for_code`, `code_sent_via`, `waiting_for_password`, `password_hint`, `error`, and `history` while older messages are being fetched |
 | `GET /api/accounts/{account}` | | one account |
-| `POST /api/accounts` | `{"phone": "..."}` (empty = QR code in the logs) | starts linking; `{"ok": true, "account": "..."}`. Poll the account for `pair_code` |
+| `POST /api/accounts` | `{"phone": "..."}` (none = by QR code) | starts linking; `{"ok": true, "account": "..."}`. Poll the account for `pair_code` (or `qr`) |
 | `POST /api/accounts` (Telegram) | `{"network": "telegram", "phone": "..."}` (no phone = QR code) | starts a Telegram login as `tg:<number>`, or `tg:new` for a QR code (renamed once logged in) |
 | `POST /api/accounts/{account}/code` | `{"code": "12345"}` | the login code Telegram sent; answers once Telegram has checked it |
 | `POST /api/accounts/{account}/password` | `{"password": "..."}` | the two-step verification password, when `waiting_for_password`. Never stored or logged |
 | `POST /api/accounts/{account}/relink` | | logs the device out and links the same number again |
 | `DELETE /api/accounts/{account}` | | logs the account out; its messages are kept. `warning` is set if the phone couldn't be told |
 
-`POST /api/link` and `POST /api/relink` (`{"account": "..."}`) still work. Unknown accounts answer 404.
+`POST /api/link` and `POST /api/relink` (`{"account": "..."}`) still work. Errors answer `{"error": "..."}` with a
+status that says what went wrong: 404 not found, 403 not in `SEND_ALLOW`, 409 already linked or ambiguous, 501 not
+set up, 503 not connected (see [docs/api.md](docs/api.md#errors)).
 
 **Messages**
 
 | Method and path | Body / query | Returns |
 |---|---|---|
 | `GET /api/chats` | `account`, `network` (`whatsapp` or `telegram`), `q`, `limit` | chats |
+| `GET /api/chats/{chat}` | `account` | one chat |
+| `GET /api/chats/{chat}/export` | `account`, `format` (`json`, `jsonl` or `text`) | every message of the chat, oldest first, as a file |
+| `POST /api/chats/{chat}/history` | `{"count": 50, "account": "..."}` | fetches older messages (Telegram at once; WhatsApp asks the phone: `202`) |
 | `GET /api/messages` | `account`, `network`, `chat`, `after`, `before`, `q`, `limit` (max 1000), `order=newest` | messages, oldest first |
+| `GET /api/messages/{chat}/{id}` | `account` | one message |
+| `GET /api/messages/{chat}/{id}/media` | `account`, `download=1` | the media file itself (downloaded first if needed) |
 | `POST /api/download` | `{"chat": "...", "id": "...", "account": "..."}` | `{"success": true, "path": "..."}` |
 | `POST /api/transcribe` | `{"chat": "...", "id": "...", "account": "..."}` | `{"success": true, "text": "..."}` |
 | `POST /api/send` | `{"to": "...", "text": "...", "account": "..."}` (`to`: a WhatsApp number or JID, or a Telegram `tg:` chat) | `{"success": true, "id": "...", "account": "..."}` |

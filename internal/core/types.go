@@ -69,6 +69,7 @@ type AccountStatus struct {
 	Linking    bool   `json:"linking,omitempty"`
 	PairCode   string `json:"pair_code,omitempty"`
 	WaitingQR  bool   `json:"waiting_for_qr,omitempty"`
+	QR         string `json:"qr,omitempty"`              // while waiting for a QR scan: the text to show as a QR code (renewed every ~20 s)
 	PairRetry  string `json:"pair_code_after,omitempty"` // WhatsApp is limiting pairing codes until this time
 	PairPaused bool   `json:"pair_paused,omitempty"`     // stopped asking for codes; run `wavelet link` to get one
 
@@ -104,4 +105,21 @@ type Settings struct {
 	TokenRequired     bool     `json:"api_token_required"`
 	Telegram          bool     `json:"telegram"`   // TELEGRAM_API_ID and TELEGRAM_API_HASH are set
 	Transcribe        string   `json:"transcribe"` // "auto", "on request" or "off"
+	// Settings changed over the API (PATCH /api/settings), which replace wavelet.env's until reset.
+	Changed []string `json:"changed_over_api,omitempty"`
+}
+
+// HistoryResult is what asking for older messages did. WhatsApp sends them from the phone some time later (the phone
+// must be online); Telegram answers at once.
+type HistoryResult struct {
+	Account   string `json:"account"`
+	Chat      string `json:"chat"`
+	Fetched   int    `json:"fetched"`             // messages stored now
+	Requested int    `json:"requested,omitempty"` // messages asked of the phone, which arrive later (WhatsApp)
+}
+
+// SettingsChange is a change to the settings that can change while Wavelet runs. A nil list is left as it is.
+type SettingsChange struct {
+	SendAllow         *[]string `json:"send_allow,omitempty"`
+	AutoDownloadChats *[]string `json:"auto_download_chats,omitempty"`
 }

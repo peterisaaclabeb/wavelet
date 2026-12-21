@@ -75,7 +75,8 @@ func newAPIFixture(t *testing.T, c *Connector) *apiFixture {
 	return f
 }
 
-// call sends a request and returns the status and the raw body, which must be JSON.
+// call sends a request and returns the status and the raw body, which must be valid when it says it is JSON. A
+// media file's answer also returns its content type and disposition, as a first line "<type> | <disposition>".
 func (f *apiFixture) call(t *testing.T, method, path, body string) (int, string) {
 	t.Helper()
 	var rd io.Reader
@@ -92,8 +93,12 @@ func (f *apiFixture) call(t *testing.T, method, path, body string) (int, string)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
-	if !json.Valid(raw) {
+	ctype := resp.Header.Get("Content-Type")
+	if strings.HasPrefix(ctype, "application/json") && !json.Valid(raw) {
 		t.Fatalf("%s %s: body isn't JSON: %s", method, path, raw)
+	}
+	if strings.HasSuffix(strings.Split(path, "?")[0], "/media") && resp.StatusCode == 200 {
+		return resp.StatusCode, ctype + " | " + resp.Header.Get("Content-Disposition") + "\n" + string(raw)
 	}
 	return resp.StatusCode, string(raw)
 }
@@ -149,6 +154,28 @@ func TestAPIRoutes(t *testing.T) {
 			{"POST", "/api/send", `{"to":"447700900444","text":"hi"}`, 403, []string{`"success":false`}, -1},
 			{"POST", "/api/send", `{"to":"447700900222","text":"  "}`, 400, []string{`empty message`}, -1},
 
+			// one chat, one message
+			{"GET", "/api/chats/447700900222@s.whatsapp.net", "", 200, []string{`"jid":"447700900222@s.whatsapp.net"`, `"account":"447700900111"`}, -1},
+			{"GET", "/api/chats/+44%207700%20900222", "", 200, []string{`"jid":"447700900222@s.whatsapp.net"`}, -1},
+			{"GET", "/api/chats/447700900999@s.whatsapp.net", "", 404, []string{`not found`}, -1},
+			{"GET", "/api/chats/tg:500/messages", "", 200, []string{`"id":"7"`, `"id":"SENT1"`}, 2},
+			{"GET", "/api/chats/447700900222@s.whatsapp.net/messages?limit=1", "", 200, []string{`"id":"W1"`}, 1},
+			{"GET", "/api/messages/447700900222@s.whatsapp.net/W1", "", 200, []string{`"text":"hello there"`}, -1},
+			{"GET", "/api/messages/447700900222@s.whatsapp.net/NOPE", "", 404, []string{`not found`}, -1},
+			{"GET", "/api/messages/447700900222@s.whatsapp.net/W2/media", "", 200, []string{"image/jpeg | inline; filename=W2.jpg\nmedia of W2"}, -1},
+			{"GET", "/api/messages/447700900222@s.whatsapp.net/W2/media?download=1", "", 200, []string{`attachment; filename=W2.jpg`}, -1},
+			{"GET", "/api/messages/447700900222@s.whatsapp.net/W1/media", "", 400, []string{`no downloadable media`}, -1},
+			{"GET", "/api/chats/447700900222@s.whatsapp.net/export", "", 200, []string{`{"chat":{`, `"messages":[`, `"id":"W1"`, `"id":"W2"`}, -1},
+			{"GET", "/api/chats/447700900222@s.whatsapp.net/export?format=text", "", 200, []string{`: hello there`, `<image> a caption`}, -1},
+			{"GET", "/api/chats/447700900222@s.whatsapp.net/export?format=xml", "", 400, []string{`unknown format`}, -1},
+			{"GET", "/api/chats/447700900999@s.whatsapp.net/export", "", 404, []string{`not found`}, -1},
+			{"POST", "/api/chats/447700900222@s.whatsapp.net/history", `{"count":20}`, 202, []string{`"requested":20`, `"account":"447700900111"`}, -1},
+			// settings that change while running
+			{"PATCH", "/api/settings", `{"send_allow":["+44 7700 900333","tg:-456"]}`, 200, []string{`"447700900333@s.whatsapp.net"`, `"tg:-456"`, `"changed_over_api":["send_allow"]`}, -1},
+			{"POST", "/api/send", `{"to":"447700900222","text":"no longer allowed"}`, 403, []string{`SEND_ALLOW`}, -1},
+			{"PATCH", "/api/settings", `{}`, 400, []string{`nothing to change`}, -1},
+			{"PATCH", "/api/settings", `{"send_allow":["call me"]}`, 400, []string{`not a phone number`}, -1},
+			{"POST", "/api/settings/reset", `{}`, 200, []string{`"447700900222@s.whatsapp.net"`}, -1},
 			{"POST", "/api/accounts/447700900111/relink", `{}`, 200, []string{`"ok":true`}, -1},
 			{"POST", "/api/relink", `{"account":"447700900111"}`, 200, []string{`"ok":true`}, -1},
 			{"POST", "/api/accounts/447700900111/code", `{"code":"12345"}`, 400, []string{`is a WhatsApp account`}, -1},
@@ -227,6 +254,10 @@ func TestMCPTools(t *testing.T) {
 			{"download_media", map[string]any{"chat": "447700900222@s.whatsapp.net", "ids": []string{"W2", "W1"}}, false,
 				[]string{`W2.jpg`, `no downloadable media`}},
 			{"transcribe", map[string]any{"chat": "tg:500", "ids": []string{"7"}}, false, []string{`"error"`}},
+			{"get_message", map[string]any{"chat": "447700900222@s.whatsapp.net", "id": "W1"}, false, []string{`"text":"hello there"`}},
+			{"get_message", map[string]any{"chat": "447700900222@s.whatsapp.net", "id": "NOPE"}, true, []string{`not found`}},
+			{"fetch_older_messages", map[string]any{"chat": "447700900222@s.whatsapp.net", "count": 10}, false, []string{`"requested":10`}},
+			{"fetch_older_messages", map[string]any{"chat": "447700900999@s.whatsapp.net"}, true, []string{`not found`}},
 			{"send_message", map[string]any{"to": "447700900222", "text": "from mcp"}, false, []string{`"id":"SENT1"`}},
 			{"send_message", map[string]any{"to": "447700900444", "text": "x"}, true, []string{`not allowed`}},
 		} {

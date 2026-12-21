@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -231,5 +232,43 @@ func TestTelegramSavedMessagesAndEmptyChats(t *testing.T) {
 	}
 	if n := list(); n != 1 {
 		t.Fatalf("%d chats listed after a message", n)
+	}
+}
+
+// Older messages of one chat on request: from the oldest one stored, back.
+func TestTelegramFetchOlder(t *testing.T) {
+	c := newTestConnector(t)
+	c.tgHistory = 100
+	a := linkedTG(t, c)
+	a.connected.Store(true)
+	ctx := context.Background()
+	f := &fakeHistory{}
+	a.fetchHistory(ctx, f) // tg:100's latest 100: 151..250
+	tgNet(a).api = struct {
+		*fakeTGRPC
+		*fakeHistory
+	}{&fakeTGRPC{}, f}
+
+	f.requests = nil
+	res, err := c.FetchOlder(ctx, "", "tg:100", 30)
+	if err != nil || res.Fetched != 30 || res.Account != a.Name() || res.Chat != "tg:100" {
+		t.Fatalf("FetchOlder: %+v, %v", res, err)
+	}
+	if len(f.requests) != 1 || f.requests[0].OffsetID != 151 {
+		t.Fatalf("asked for %+v, want messages before 151", f.requests)
+	}
+	if m, _ := c.store.OldestMessage(ctx, a.Name(), "tg:100"); m == nil || m.ID != "121" {
+		t.Fatalf("oldest stored is now %+v, want 121", m)
+	}
+	// The start of the chat: fewer than asked for.
+	if res, err := c.FetchOlder(ctx, "", "tg:100", 500); err != nil || res.Fetched != 120 {
+		t.Fatalf("to the start: %+v, %v", res, err)
+	}
+	if _, err := c.FetchOlder(ctx, "", "tg:999", 10); !errors.Is(err, errNotFound) {
+		t.Fatalf("unknown chat: %v", err)
+	}
+	a.connected.Store(false)
+	if _, err := c.FetchOlder(ctx, "", "tg:100", 10); !errors.Is(err, errNotConnected) {
+		t.Fatalf("not connected: %v", err)
 	}
 }
