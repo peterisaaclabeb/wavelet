@@ -18,12 +18,6 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// Networks an account can be on.
-const (
-	netWhatsApp = "whatsapp"
-	netTelegram = "telegram"
-)
-
 // Account is one linked (or being linked) account on a messaging network. The Connector holds what accounts
 // share and does the network-neutral work (choosing an account, SEND_ALLOW, the media folder); an Account
 // does what only its network can.
@@ -82,8 +76,6 @@ type Connector struct {
 	accounts []Account
 }
 
-var errNoAccount = errors.New("no such account (see GET /api/accounts)")
-
 func (c *Connector) addAccount(a Account) {
 	c.amu.Lock()
 	c.accounts = append(c.accounts, a)
@@ -113,38 +105,7 @@ func (c *Connector) Accounts() []Account {
 	return list
 }
 
-// accountName reads an account as people write it: "+44 7700 900456", "447700900456" or a JID for WhatsApp,
-// "tg:+44 7700 900456" for Telegram.
-func accountName(s string) string {
-	s = strings.TrimSpace(s)
-	if len(s) >= 3 && strings.EqualFold(s[:3], "tg:") {
-		return "tg:" + accountName(s[3:])
-	}
-	if i := strings.IndexByte(s, '@'); i >= 0 {
-		s = s[:i]
-	}
-	if i := strings.IndexByte(s, ':'); i >= 0 {
-		s = s[:i]
-	}
-	return strings.TrimPrefix(strings.NewReplacer(" ", "", "-", "").Replace(s), "+")
-}
-
 var phoneRe = regexp.MustCompile(`^[1-9][0-9]{6,14}$`)
-
-// networkOf tells which network an account or chat name belongs to.
-func networkOf(name string) string {
-	if strings.HasPrefix(name, "tg:") {
-		return netTelegram
-	}
-	return netWhatsApp
-}
-
-func networkLabel(network string) string {
-	if network == netTelegram {
-		return "Telegram"
-	}
-	return "WhatsApp"
-}
 
 // Account finds an account by name. An empty name means the only account, and is refused when there are several.
 func (c *Connector) Account(name string) (Account, error) {
@@ -215,8 +176,6 @@ func (c *Connector) Unlink(ctx context.Context, name string) (string, error) {
 
 // ---------- sending ----------
 
-var errNotAllowed = errors.New("sending to this chat is not allowed (SEND_ALLOW)")
-
 // normalizeChat reads a recipient as people write it and returns its network and stored chat ID.
 func normalizeChat(to string) (network, chat string, err error) {
 	if t := strings.TrimSpace(to); len(t) >= 3 && strings.EqualFold(t[:3], "tg:") {
@@ -253,8 +212,6 @@ func (c *Connector) Send(ctx context.Context, account, to, text string) (*Messag
 }
 
 // ---------- media ----------
-
-var errNoMedia = errors.New("this message has no downloadable media")
 
 // Download saves a message's media as <mediaDir>/<chat>/<message id>.<ext> (once) and returns the host path.
 // account and chat narrow the message down ("" = any).

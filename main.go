@@ -411,41 +411,6 @@ func writeError(w http.ResponseWriter, err error) {
 	writeJSON(w, code, map[string]string{"error": err.Error()})
 }
 
-// AccountStatus is one account as the API shows it.
-type AccountStatus struct {
-	Account    string `json:"account"`          // its name: the phone number ("new" while linking a WhatsApp QR code; "tg:…" on Telegram)
-	Network    string `json:"network"`          // "whatsapp" or "telegram"
-	Device     string `json:"device,omitempty"` // this linked device's JID (number:device@s.whatsapp.net)
-	PushName   string `json:"push_name,omitempty"`
-	Connected  bool   `json:"connected"`
-	Linked     bool   `json:"linked"`
-	Linking    bool   `json:"linking,omitempty"`
-	PairCode   string `json:"pair_code,omitempty"`
-	WaitingQR  bool   `json:"waiting_for_qr,omitempty"`
-	PairRetry  string `json:"pair_code_after,omitempty"` // WhatsApp is limiting pairing codes until this time
-	PairPaused bool   `json:"pair_paused,omitempty"`     // stopped asking for codes; run `wavelet link` to get one
-
-	// Telegram login
-	LoginURL        string `json:"login_url,omitempty"` // tg://login?token=… to show as a QR code (renewed about every 30 s)
-	WaitingCode     bool   `json:"waiting_for_code,omitempty"`
-	CodeSentVia     string `json:"code_sent_via,omitempty"`
-	WaitingPassword bool   `json:"waiting_for_password,omitempty"` // the account has a two-step verification password
-	PasswordHint    string `json:"password_hint,omitempty"`
-	Error           string `json:"error,omitempty"`   // why the last login failed, or that the account was logged out
-	History         string `json:"history,omitempty"` // Telegram: how far fetching older messages has got
-}
-
-type Status struct {
-	Connected  bool            `json:"connected"` // every linked account is connected (and at least one is linked)
-	Linked     bool            `json:"linked"`    // at least one account is linked
-	Accounts   []AccountStatus `json:"accounts"`
-	Database   string          `json:"database"`
-	SendAllow  int             `json:"send_allowed_chats"`
-	AutoChats  int             `json:"auto_download_chats"`
-	Version    string          `json:"version"`
-	ServerTime string          `json:"server_time"`
-}
-
 func (c *Connector) Status() Status {
 	s := Status{Accounts: []AccountStatus{}, Database: c.dbName, SendAllow: len(c.sendAllow), AutoChats: len(c.autoDownload),
 		Version: version, ServerTime: time.Now().Format(time.RFC3339)}
@@ -460,18 +425,6 @@ func (c *Connector) Status() Status {
 	}
 	s.Connected = s.Linked && allUp
 	return s
-}
-
-// Settings shows the configuration in effect (never the API token or database password).
-type Settings struct {
-	Database          string   `json:"database"`
-	DeviceName        string   `json:"device_name"`
-	SendAllow         []string `json:"send_allow"`
-	AutoDownloadChats []string `json:"auto_download_chats"`
-	MediaDir          string   `json:"media_dir"`
-	TokenRequired     bool     `json:"api_token_required"`
-	Telegram          bool     `json:"telegram"`   // TELEGRAM_API_ID and TELEGRAM_API_HASH are set
-	Transcribe        string   `json:"transcribe"` // "auto", "on request" or "off"
 }
 
 func (c *Connector) Settings() Settings {

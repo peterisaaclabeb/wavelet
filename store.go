@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -369,40 +368,6 @@ func (ts *timeScanner) Scan(v any) error {
 	return nil
 }
 
-type Chat struct {
-	Account       string     `json:"account"`
-	Network       string     `json:"network"`
-	JID           string     `json:"jid"`
-	Name          string     `json:"name"`
-	IsGroup       bool       `json:"is_group"`
-	LastMessageAt *time.Time `json:"last_message_at,omitempty"`
-}
-
-type Message struct {
-	Account     string    `json:"account"`
-	Network     string    `json:"network"`
-	ChatJID     string    `json:"chat_jid"`
-	ID          string    `json:"id"`
-	Sender      string    `json:"sender"`
-	SenderName  string    `json:"sender_name,omitempty"`
-	FromMe      bool      `json:"from_me"`
-	Timestamp   time.Time `json:"timestamp"`
-	Kind        string    `json:"kind"`
-	Text        string    `json:"text,omitempty"`
-	MediaType   string    `json:"media_type,omitempty"`
-	Mimetype    string    `json:"mimetype,omitempty"`
-	FileName    string    `json:"file_name,omitempty"`
-	FileLength  int64     `json:"file_length,omitempty"`
-	AlbumParent string    `json:"album_parent,omitempty"`
-	QuotedID    string    `json:"quoted_id,omitempty"`
-	Forwarded   bool      `json:"forwarded,omitempty"`
-	Edited      bool      `json:"edited,omitempty"`
-	Deleted     bool      `json:"deleted,omitempty"`
-	MediaPath   string    `json:"media_path,omitempty"`
-	Transcript  string    `json:"transcript,omitempty"` // a voice note's text (see transcribe.go)
-	Raw         []byte    `json:"-"`
-}
-
 // UpsertChat records a chat. An empty name never overwrites a known one; a zero time doesn't move last_message_at.
 func (s *Store) UpsertChat(ctx context.Context, account, jid, name string, isGroup bool, at time.Time) error {
 	var atArg any
@@ -493,9 +458,6 @@ func scanMessages(rows *sql.Rows) ([]Message, error) {
 	return out, rows.Err()
 }
 
-// errAmbiguous: an ID given without enough of its chat and account matches different messages.
-var errAmbiguous = errors.New("several messages have this ID: say which chat (and, for Telegram, which account)")
-
 // GetMessage finds a message by id; chat and account narrow it down when given ("" = any). Copies of one WhatsApp
 // message in several accounts are the same message (a copy with downloaded media comes first); anything else that
 // matches more than one message is errAmbiguous, so a caller never gets another chat's message by mistake.
@@ -518,17 +480,6 @@ func (s *Store) GetMessage(ctx context.Context, account, chat, id string) (*Mess
 	return &ms[0], nil
 }
 
-type MessageQuery struct {
-	Account string // "" = all accounts
-	Network string // "" = all networks
-	Chat    string
-	After   *time.Time
-	Before  *time.Time
-	Search  string
-	Limit   int
-	Newest  bool // newest first (default: oldest first)
-}
-
 func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]Message, error) {
 	if q.Limit <= 0 {
 		q.Limit = 100
@@ -548,13 +499,6 @@ func (s *Store) ListMessages(ctx context.Context, q MessageQuery) ([]Message, er
 		return nil, err
 	}
 	return scanMessages(rows)
-}
-
-type ChatQuery struct {
-	Account string // "" = every account
-	Network string // "" = every network
-	Search  string // in the name or chat ID
-	Limit   int
 }
 
 // ListChats lists chats, most recently active first.
