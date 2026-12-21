@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 	"wavelet/internal/config"
+	"wavelet/internal/media"
 	"wavelet/internal/store"
 
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
@@ -79,6 +80,15 @@ func main() {
 		log.Errorf("whatsmeow store: %v", err)
 		os.Exit(1)
 	}
+	// Downloads, and a SQLite database, need storage that reads back what was written (see media.Check).
+	if err := media.Check(cfg.MediaDir); err != nil {
+		log.Errorf("Media folder: %v. Downloads may fail: put MEDIA_DIR on other storage", err)
+	}
+	if dialect == "sqlite3" {
+		if err := media.Check(store.SQLiteDir(cfg.DatabaseURL)); err != nil {
+			log.Errorf("Database folder: %v. The SQLite database may be damaged: use other storage or PostgreSQL", err)
+		}
+	}
 	log.Infof("Database: %s", dbName)
 	devices, err := container.GetAllDevices(ctx)
 	if err != nil {
@@ -105,7 +115,7 @@ func main() {
 	conn := &Connector{
 		base: ctx, container: container, clientLog: waLog.Stdout("client", "WARN", false), store: st, log: log,
 		dbName: dbName, deviceName: cfg.DeviceName, tokenRequired: cfg.APIToken != "",
-		mediaDir: cfg.MediaDir, hostMediaDir: cfg.HostMediaDir,
+		media:     media.New(cfg.MediaDir, cfg.HostMediaDir),
 		sendAllow: setOf(cfg.SendAllow), autoDownload: setOf(cfg.AutoDownload), defaultPhone: accountName(cfg.PairPhone),
 		tgAPIID: cfg.Telegram.APIID, tgAPIHash: cfg.Telegram.APIHash, tgChannels: cfg.Telegram.Channels, tgHistory: cfg.Telegram.History,
 		transcriber:    newTranscriber(cfg.Transcribe.URL, cfg.Transcribe.Model, cfg.Transcribe.APIKey, cfg.Transcribe.Language),
@@ -437,12 +447,8 @@ func (c *Connector) Settings() Settings {
 		slices.Sort(out)
 		return out
 	}
-	media := c.hostMediaDir
-	if media == "" {
-		media = c.mediaDir
-	}
 	return Settings{Database: c.dbName, DeviceName: c.deviceName, SendAllow: keys(c.sendAllow),
-		AutoDownloadChats: keys(c.autoDownload), MediaDir: media, TokenRequired: c.tokenRequired, Telegram: c.tgAPIID != 0,
+		AutoDownloadChats: keys(c.autoDownload), MediaDir: c.media.Shown(), TokenRequired: c.tokenRequired, Telegram: c.tgAPIID != 0,
 		Transcribe: c.transcribeMode()}
 }
 

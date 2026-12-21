@@ -30,6 +30,21 @@ type Store struct {
 //	empty                                                  → SQLite at /data/wavelet.db
 //
 // It returns the database and the whatsmeow dialect name ("postgres" or "sqlite3").
+// sqlitePath is the database file of a sqlite:// (or file:, or empty) DATABASE_URL.
+func sqlitePath(url string) string {
+	path := strings.TrimPrefix(strings.TrimPrefix(url, "sqlite://"), "file:")
+	if path == "" {
+		path = "/data/wavelet.db"
+	}
+	if i := strings.IndexByte(path, '?'); i >= 0 {
+		path = path[:i]
+	}
+	return path
+}
+
+// SQLiteDir is the folder of a SQLite DATABASE_URL's file.
+func SQLiteDir(url string) string { return filepath.Dir(sqlitePath(url)) }
+
 // New wraps a database opened with OpenDatabase (dialect is what it returned). Call Init before using it.
 func New(db *sql.DB, dialect string) *Store { return &Store{db: db, sqlite: dialect == "sqlite3"} }
 
@@ -41,13 +56,7 @@ func OpenDatabase(url string) (*sql.DB, string, error) {
 	if strings.Contains(url, "=") && !strings.HasPrefix(url, "sqlite://") && !strings.HasPrefix(url, "file:") {
 		return nil, "", fmt.Errorf("DATABASE_URL must be a postgres:// URL, sqlite:///path, or empty (got a keyword string)")
 	}
-	path := strings.TrimPrefix(strings.TrimPrefix(url, "sqlite://"), "file:")
-	if path == "" {
-		path = "/data/wavelet.db"
-	}
-	if i := strings.IndexByte(path, '?'); i >= 0 {
-		path = path[:i]
-	}
+	path := sqlitePath(url)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, "", err
 	}

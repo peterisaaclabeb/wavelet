@@ -107,7 +107,7 @@ func TestDownloadWritesTheFileThroughAScratchFile(t *testing.T) {
 	ctx := context.Background()
 	body := []byte("OggS voice note bytes")
 	acct := &fakeAccount{name: "447700900111", network: netWhatsApp}
-	acct.fetch = whatsmeowLikeFetch(t, c.mediaDir, body)
+	acct.fetch = whatsmeowLikeFetch(t, c.media.Root(), body)
 	c.accounts = []Account{acct}
 	m := &Message{Account: acct.name, Network: netWhatsApp, ChatJID: "447700900222@s.whatsapp.net", ID: "VOICE1",
 		Timestamp: time.Now(), Kind: "voice", MediaType: "audio", Mimetype: "audio/ogg; codecs=opus"}
@@ -138,11 +138,11 @@ func TestDownloadWritesTheFileThroughAScratchFile(t *testing.T) {
 	if want := "447700900222@s.whatsapp.net/VOICE1.ogg"; paths[0] != want {
 		t.Errorf("path %q, want %q", paths[0], want)
 	}
-	got, err := os.ReadFile(filepath.Join(c.mediaDir, paths[0]))
+	got, err := os.ReadFile(c.media.Path(paths[0]))
 	if err != nil || !bytes.Equal(got, body) {
 		t.Errorf("file holds %q (%v), want %q", got, err, body)
 	}
-	entries, _ := os.ReadDir(filepath.Join(c.mediaDir, "447700900222@s.whatsapp.net"))
+	entries, _ := os.ReadDir(c.media.Path("447700900222@s.whatsapp.net"))
 	if len(entries) != 1 {
 		t.Errorf("the chat folder holds %d files, want only the voice note (no leftover temp files)", len(entries))
 	}
@@ -168,7 +168,7 @@ func TestDownloadFailureLeavesNoFile(t *testing.T) {
 	if _, err := c.download(ctx, "", m.ChatJID, m.ID); err == nil || !strings.Contains(err.Error(), "no longer has") {
 		t.Fatalf("err = %v, want WhatsApp no longer has the file", err)
 	}
-	entries, _ := os.ReadDir(filepath.Join(c.mediaDir, "447700900222@s.whatsapp.net"))
+	entries, _ := os.ReadDir(c.media.Path("447700900222@s.whatsapp.net"))
 	if len(entries) != 0 {
 		t.Errorf("the chat folder holds %d files after a failed download, want none", len(entries))
 	}
@@ -234,7 +234,7 @@ func TestMediaAndTranscriptsPerAccount(t *testing.T) {
 			if err != nil {
 				t.Fatalf("download for %s: %v", account, err)
 			}
-			b, _ := os.ReadFile(filepath.Join(c.mediaDir, rel))
+			b, _ := os.ReadFile(c.media.Path(rel))
 			return string(b)
 		}
 		if got := read(tgA.name, "tg:100"); got != "A-PHOTO" {

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"wavelet/internal/media"
 )
 
 // Voice notes are transcribed by a speech-to-text server: whisper.cpp's whisper-server (the "whisper" service in
@@ -129,7 +130,7 @@ func (c *Connector) Transcribe(ctx context.Context, account, chat, id string) (s
 	if c.transcriber == nil {
 		return "", errTranscribeOff
 	}
-	text, err, _ := c.transcriptions.Do(mediaKey(m), func() (any, error) {
+	text, err, _ := c.transcriptions.Do(media.Key(m), func() (any, error) {
 		if now, _ := c.store.GetMessage(ctx, m.Account, m.ChatJID, m.ID); now != nil && now.Transcript != "" {
 			return now.Transcript, nil // done just before
 		}
@@ -147,7 +148,7 @@ func (c *Connector) transcribeNow(ctx context.Context, m *Message) (string, erro
 	if err != nil {
 		return "", fmt.Errorf("downloading the audio: %w", err)
 	}
-	text, err := c.transcriber.transcribe(ctx, filepath.Join(c.mediaDir, rel))
+	text, err := c.transcriber.transcribe(ctx, c.media.Path(rel))
 	if err != nil {
 		return "", err
 	}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wavelet/internal/media"
 	"wavelet/internal/store"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -58,20 +59,6 @@ func TestParseContent(t *testing.T) {
 }
 
 func TestHelpers(t *testing.T) {
-	for in, want := range map[[3]string]string{
-		{"image/jpeg", "", "image"}:                ".jpg",
-		{"audio/ogg; codecs=opus", "", "audio"}:    ".ogg",
-		{"application/pdf", "Invoice.PDF", "doc"}:  ".PDF",
-		{"", "", "sticker"}:                        ".webp",
-		{"application/x-unknown-thing", "", "doc"}: "",
-	} {
-		if got := extFor(in[0], in[1], in[2]); got != want {
-			t.Errorf("extFor%v = %q, want %q", in, got, want)
-		}
-	}
-	if got := safe(`a/b\c:d*e?f"g<h>i|j`); strings.ContainsAny(got, `/\:*?"<>|`) {
-		t.Errorf("safe left unsafe characters: %q", got)
-	}
 	for in, want := range map[string]string{
 		"+20 100":                 "20100@s.whatsapp.net",
 		"201001234567":            "201001234567@s.whatsapp.net",
@@ -85,14 +72,6 @@ func TestHelpers(t *testing.T) {
 	}
 	if _, err := parseRecipient(""); err == nil {
 		t.Error("empty recipient accepted")
-	}
-	win := &Connector{hostMediaDir: `C:\data\media\`}
-	if got := win.hostPath("123@g.us/A.jpg"); got != `C:\data\media\123@g.us\A.jpg` {
-		t.Errorf("windows hostPath = %q", got)
-	}
-	nix := &Connector{hostMediaDir: "/srv/media/"}
-	if got := nix.hostPath("123@g.us/A.jpg"); got != "/srv/media/123@g.us/A.jpg" {
-		t.Errorf("unix hostPath = %q", got)
 	}
 	for _, s := range []string{"2026-12-17T20:25:00+02:00", "2026-12-17 20:25:00+02:00", "2026-12-17"} {
 		if tm, err := parseTime(s); err != nil || tm == nil {
@@ -120,7 +99,7 @@ func newTestConnector(t *testing.T) *Connector {
 	if err := container.Upgrade(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	c := &Connector{offline: true, container: container, store: st, mediaDir: t.TempDir(),
+	c := &Connector{offline: true, container: container, store: st, media: media.New(t.TempDir(), ""),
 		sendAllow: set("120363000000000000@g.us"), autoDownload: map[string]bool{}}
 	c.addWhatsApp(container.NewDevice(), newAccountKey)
 	return c
@@ -347,17 +326,6 @@ func TestSendLockVariants(t *testing.T) {
 		if _, err := c.Send(context.Background(), "", to, "hi"); !errors.Is(err, errNotAllowed) {
 			t.Errorf("%s got past the lock: %v", to, err)
 		}
-	}
-}
-
-func TestSafeNames(t *testing.T) {
-	for _, s := range []string{"", ".", ".."} {
-		if safe(s) != "_" {
-			t.Errorf("safe(%q) = %q", s, safe(s))
-		}
-	}
-	if len(safe(strings.Repeat("a", 500))) > 200 {
-		t.Error("safe did not cap the length")
 	}
 }
 

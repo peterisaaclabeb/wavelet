@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"mime"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"wavelet/internal/media"
 
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	waLog "go.mau.fi/whatsmeow/util/log"
@@ -45,11 +43,10 @@ type Connector struct {
 	base          context.Context // ends when the server stops
 	store         *Store
 	log           waLog.Logger
-	dbName        string             // "PostgreSQL" or "SQLite"
-	deviceName    string             // DEVICE_NAME
-	tokenRequired bool               // API_TOKEN is set
-	mediaDir      string             // inside the container
-	hostMediaDir  string             // the same folder as the host sees it (returned to callers)
+	dbName        string // "PostgreSQL" or "SQLite"
+	deviceName    string // DEVICE_NAME
+	tokenRequired bool   // API_TOKEN is set
+	media         media.Dir
 	sendAllow     map[string]bool    // chats we may send to (from any account); empty = nobody
 	autoDownload  map[string]bool    // chats whose media is downloaded as it arrives (in any account)
 	offline       bool               // tests: never connect to a network
@@ -213,14 +210,14 @@ func (c *Connector) Send(ctx context.Context, account, to, text string) (*Messag
 
 // ---------- media ----------
 
-// Download saves a message's media as <mediaDir>/<chat>/<message id>.<ext> (once) and returns the host path.
+// Download saves a message's media in the media folder (once; see media.RelPath) and returns its host path.
 // account and chat narrow the message down ("" = any).
 func (c *Connector) Download(ctx context.Context, account, chat, id string) (string, error) {
 	rel, err := c.download(ctx, account, chat, id)
 	if err != nil {
 		return "", err
 	}
-	return c.hostPath(rel), nil
+	return c.media.HostPath(rel), nil
 }
 
 // download is Download returning the file's path inside the media folder. Callers asking for the same media at
@@ -233,7 +230,7 @@ func (c *Connector) download(ctx context.Context, account, chat, id string) (str
 	if m == nil {
 		return "", fmt.Errorf("message %s not found", id)
 	}
-	rel, err, _ := c.downloads.Do(mediaKey(m), func() (any, error) {
+	rel, err, _ := c.downloads.Do(media.Key(m), func() (any, error) {
 		if rel := c.storedMedia(ctx, m); rel != "" {
 			return rel, nil
 		}
@@ -260,7 +257,7 @@ func (c *Connector) storedMedia(ctx context.Context, m *Message) string {
 	if rel == "" {
 		return ""
 	}
-	if _, err := os.Stat(filepath.Join(c.mediaDir, rel)); err != nil {
+	if !c.media.Has(rel) {
 		return "" // deleted from the folder: fetch it again
 	}
 	_ = c.store.SetMediaPath(ctx, m.Account, m.ChatJID, m.ID, rel)
@@ -276,75 +273,14 @@ func (c *Connector) fetchToMediaDir(ctx context.Context, m *Message) (string, er
 	if a == nil {
 		return "", fmt.Errorf("not connected to %s (no linked account is connected)", networkLabel(networkOf(m.Account)))
 	}
-	rel := mediaPath(m)
-	full := filepath.Join(c.mediaDir, rel)
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		return "", err
-	}
-	// Stream to a temp file, so large files don't sit in memory. It is in the system temp folder, not the media
-	// folder: WhatsApp's download truncates the file and reads it back, which a Docker Desktop bind mount of a
-	// Windows folder serves stale (every check then fails with "invalid media hmac").
-	tmp, err := os.CreateTemp("", "wavelet-download-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(tmp.Name())
-	err = a.fetchMedia(ctx, m, tmp)
-	if err == nil {
-		err = copyInto(tmp, full)
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
+	rel := media.RelPath(m)
+	if err := c.media.Save(rel, func(scratch *os.File) error { return a.fetchMedia(ctx, m, scratch) }); err != nil {
 		return "", err
 	}
 	if err := c.store.SetMediaPath(ctx, m.Account, m.ChatJID, m.ID, rel); err != nil {
 		return "", err
 	}
 	return rel, nil
-}
-
-// mediaKey names a message's media: one file per WhatsApp message whichever account saw it, one per account's copy
-// on Telegram (see sameMessage).
-func mediaKey(m *Message) string {
-	if m.Network == netWhatsApp {
-		return m.ChatJID + "/" + m.ID
-	}
-	return m.Account + "/" + m.ChatJID + "/" + m.ID
-}
-
-// mediaPath is where a message's media is saved, inside the media folder: <chat>/<id>.<ext> for WhatsApp,
-// <account>/<chat>/<id>.<ext> for Telegram, whose message IDs repeat across accounts.
-func mediaPath(m *Message) string {
-	name := safe(m.ID) + extFor(m.Mimetype, m.FileName, m.MediaType)
-	if m.Network == netWhatsApp {
-		return filepath.ToSlash(filepath.Join(safe(m.ChatJID), name))
-	}
-	return filepath.ToSlash(filepath.Join(safe(m.Account), safe(m.ChatJID), name))
-}
-
-// copyInto copies src (from its start) to path through a temp file and a rename, so a half-written file never
-// appears there.
-func copyInto(src *os.File, path string) error {
-	if _, err := src.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	dst, err := os.CreateTemp(filepath.Dir(path), ".download-*")
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(dst, src)
-	if cerr := dst.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(dst.Name(), path)
-	}
-	if err != nil {
-		os.Remove(dst.Name())
-	}
-	return err
 }
 
 // downloader picks an account to fetch media with: the one that received the message if it is connected,
@@ -363,50 +299,4 @@ func (c *Connector) downloader(account string) Account {
 		}
 	}
 	return other
-}
-
-func (c *Connector) hostPath(rel string) string {
-	if c.hostMediaDir == "" {
-		return filepath.Join(c.mediaDir, rel)
-	}
-	if strings.Contains(c.hostMediaDir, `\`) { // a Windows host folder
-		return strings.TrimRight(c.hostMediaDir, `\`) + `\` + strings.ReplaceAll(rel, "/", `\`)
-	}
-	return strings.TrimRight(c.hostMediaDir, "/") + "/" + rel
-}
-
-func safe(s string) string {
-	if s == "" || s == "." || s == ".." {
-		return "_"
-	}
-	if len(s) > 200 {
-		s = s[:200]
-	}
-	return strings.Map(func(r rune) rune {
-		if r == '/' || r == '\\' || r == ':' || r == '*' || r == '?' || r == '"' || r == '<' || r == '>' || r == '|' {
-			return '_'
-		}
-		return r
-	}, s)
-}
-
-func extFor(mimetype, fileName, mediaType string) string {
-	if e := filepath.Ext(fileName); e != "" {
-		return e
-	}
-	base := strings.TrimSpace(strings.Split(mimetype, ";")[0])
-	switch base {
-	case "image/jpeg":
-		return ".jpg"
-	case "audio/ogg":
-		return ".ogg"
-	case "video/mp4":
-		return ".mp4"
-	case "image/webp":
-		return ".webp"
-	}
-	if exts, _ := mime.ExtensionsByType(base); len(exts) > 0 {
-		return exts[0]
-	}
-	return map[string]string{"image": ".jpg", "video": ".mp4", "audio": ".ogg", "sticker": ".webp"}[mediaType]
 }

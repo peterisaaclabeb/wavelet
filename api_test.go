@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"wavelet/internal/media"
 	"wavelet/internal/store"
 	"wavelet/internal/storetest"
 
@@ -36,7 +37,7 @@ func connectorOn(t *testing.T, st *Store) *Connector {
 	if err := st.Init(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
-	return &Connector{base: context.Background(), offline: true, store: st, log: waLog.Noop, mediaDir: t.TempDir(),
+	return &Connector{base: context.Background(), offline: true, store: st, log: waLog.Noop, media: media.New(t.TempDir(), ""),
 		sendAllow: set("447700900222@s.whatsapp.net,tg:500"), autoDownload: map[string]bool{}}
 }
 
