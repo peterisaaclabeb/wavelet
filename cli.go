@@ -133,6 +133,21 @@ In Docker: docker compose exec wavelet wavelet link
 `)
 }
 
+// serverError is an error the server answered with (as opposed to not answering).
+type serverError struct {
+	code int
+	msg  string
+}
+
+func (e *serverError) Error() string { return e.msg }
+
+// answered reports whether err is the server's answer (a wrong API token, say), which retrying won't change,
+// rather than the server not answering, which it may stop doing.
+func answered(err error) bool {
+	var se *serverError
+	return errors.As(err, &se)
+}
+
 // call sends a JSON request to the server and reads the JSON answer into out. Errors carry the server's message.
 func call(base, method, path string, body, out any) error {
 	var rd *bytes.Reader
@@ -156,10 +171,10 @@ func call(base, method, path string, body, out any) error {
 		var e struct {
 			Error string `json:"error"`
 		}
-		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
-			return errors.New(e.Error)
+		if json.Unmarshal(raw, &e) != nil || e.Error == "" {
+			e.Error = "server answered " + resp.Status
 		}
-		return fmt.Errorf("server answered %s", resp.Status)
+		return &serverError{code: resp.StatusCode, msg: e.Error}
 	}
 	if out != nil {
 		return json.Unmarshal(raw, out)
@@ -187,6 +202,9 @@ func waitLinked(base, account string, qr bool) {
 	for deadline := time.Now().Add(15 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
 		s, err := getStatus(base)
 		if err != nil {
+			if answered(err) {
+				exitOn(err)
+			}
 			continue
 		}
 		for _, a := range s.Accounts {
@@ -212,13 +230,8 @@ func waitLinked(base, account string, qr bool) {
 
 func getStatus(base string) (Status, error) {
 	var s Status
-	req, _ := http.NewRequest(http.MethodGet, base+"/api/status", nil)
-	resp, err := do(req)
-	if err != nil {
-		return s, fmt.Errorf("the server isn't answering on %s (is it running?): %w", base, err)
-	}
-	defer resp.Body.Close()
-	return s, json.NewDecoder(resp.Body).Decode(&s)
+	err := call(base, http.MethodGet, "/api/status", nil, &s)
+	return s, err
 }
 
 func printStatus(s Status) {
@@ -329,6 +342,9 @@ func followTGLogin(base, account string) {
 	for deadline := time.Now().Add(11 * time.Minute); time.Now().Before(deadline); time.Sleep(time.Second) {
 		s, err := getStatus(base)
 		if err != nil {
+			if answered(err) {
+				exitOn(err)
+			}
 			continue
 		}
 		var me *AccountStatus

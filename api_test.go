@@ -145,8 +145,8 @@ func TestAPIRoutes(t *testing.T) {
 			{"POST", "/api/transcribe", `{"chat":"tg:500","id":"7"}`, 400, []string{`"success":false`}, -1},
 
 			{"POST", "/api/send", `{"to":"+447700900222","text":"hi"}`, 200, []string{`"success":true`, `"account":"447700900111"`}, -1},
-			// A bug kept as it is until its fix: spaces make an invalid JID, so SEND_ALLOW never matches.
-			{"POST", "/api/send", `{"to":"+44 7700 900222","text":"hi"}`, 400, []string{`not allowed`}, -1},
+			{"POST", "/api/send", `{"to":"+44 7700 900-222","text":"spaced"}`, 200, []string{`"success":true`}, -1},
+			{"POST", "/api/send", `{"to":"call me","text":"x"}`, 400, []string{`not a phone number`}, -1},
 			{"POST", "/api/send", `{"recipient":"447700900222","message":"old names"}`, 200, []string{`"success":true`}, -1},
 			{"POST", "/api/send", `{"to":"tg:500","text":"hi"}`, 200, []string{`"account":"tg:447700900333"`}, -1},
 			{"POST", "/api/send", `{"to":"447700900444","text":"hi"}`, 400, []string{`"success":false`}, -1},

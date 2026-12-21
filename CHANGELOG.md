@@ -38,6 +38,8 @@ First public release.
   bind mount served stale reads). Download errors now say whether WhatsApp deleted the file or it didn't verify.
 - Fixed: two Telegram accounts could share each other's media file and transcript for a message with the same ID in
   the same chat. Telegram media now goes in `media/<account>/<chat>/`.
+- Fixed: the CLI printed an empty status for a wrong `API_TOKEN` (it now says so), and sending to a number written
+  with spaces or dashes (`+44 7700 900-123`) was refused.
 - HTTP API (`/api`), MCP server (`/mcp`) and the `wavelet` command line.
 - Installers for Linux, macOS and Windows (Docker with SQLite or PostgreSQL, or a native service).
 - Release binaries and a multi-arch Docker image on ghcr.io.

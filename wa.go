@@ -629,14 +629,27 @@ func (a *waAccount) requestPairCode(phone string) {
 }
 
 func parseRecipient(to string) (types.JID, error) {
-	to = strings.TrimSpace(strings.TrimPrefix(to, "+"))
+	to = strings.TrimSpace(to)
 	if strings.Contains(to, "@") {
 		return types.ParseJID(to)
 	}
-	if to == "" {
+	// A phone number as people write it: "+44 7700 900-123", "(020) 7946 0958" with the country code.
+	digits := strings.Map(func(r rune) rune {
+		switch {
+		case r >= '0' && r <= '9':
+			return r
+		case r == '+' || r == ' ' || r == '-' || r == '.' || r == '(' || r == ')':
+			return -1
+		}
+		return 'x'
+	}, to)
+	switch {
+	case digits == "":
 		return types.JID{}, errors.New("no recipient")
+	case strings.Contains(digits, "x"):
+		return types.JID{}, fmt.Errorf("%q is not a phone number or WhatsApp JID", to)
 	}
-	return types.NewJID(to, types.DefaultUserServer), nil
+	return types.NewJID(digits, types.DefaultUserServer), nil
 }
 
 // linkLoop keeps offering a fresh pairing code (or QR) until the phone links this device.
