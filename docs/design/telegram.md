@@ -1,6 +1,9 @@
 # Design: Telegram accounts in Wavelet
 
-Status: agreed 2026-12-19. All seven steps (see "Order of work") are built; it still needs testing by hand with real accounts.
+Status: agreed 2026-12-19. All seven steps (see "Order of work") are built. Tested by hand on a real account on
+2026-12-21: login (with a login code), a restart during the history fetch (the session was kept), the history of 95
+chats, chat names (deleted accounts are named "Deleted Account"), and sending to Saved Messages. Still to test by hand:
+a new message arriving live, the QR login, and media downloads.
 
 ## Goal
 

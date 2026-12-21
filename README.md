@@ -5,13 +5,14 @@
 [![Go](https://img.shields.io/github/go-mod/go-version/peterisaaclabeb/wavelet)](go.mod)
 [![peterisaaclabeb/wavelet MCP server](https://glama.ai/mcp/servers/peterisaaclabeb/wavelet/badges/score.svg)](https://glama.ai/mcp/servers/peterisaaclabeb/wavelet)
 
-**Your WhatsApp, self-hosted.** Every message, caption and photo in your own database, plus an
+**Your WhatsApp and Telegram, self-hosted.** Every message, caption and photo in your own database, plus an
 [MCP](https://modelcontextprotocol.io) server so AI assistants (Claude, and any MCP client) can read your chats and,
 where you allow it, reply.
 
 Wavelet links to your WhatsApp account as a **linked device**, the same way WhatsApp Web does, using the
-[whatsmeow](https://github.com/tulir/whatsmeow) library. It runs on your own machine; no third-party service sits
-between you and WhatsApp.
+[whatsmeow](https://github.com/tulir/whatsmeow) library, and logs in to your Telegram account the way Telegram Desktop
+does, using [gotd](https://github.com/gotd/td) ([Telegram is in beta](#telegram-beta)). It runs on your own machine; no
+third-party service sits between you and WhatsApp or Telegram.
 
 ## Features
 
