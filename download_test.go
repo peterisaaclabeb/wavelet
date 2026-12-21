@@ -23,6 +23,11 @@ type fakeAccount struct {
 	name, network string
 	fetch         func(ctx context.Context, m *Message, f *os.File) error
 	fetches       atomic.Int32
+
+	mu       sync.Mutex
+	sent     []string // "chat: text"
+	relinked int
+	unlinked bool
 }
 
 func (a *fakeAccount) Name() string    { return a.name }
@@ -30,18 +35,34 @@ func (a *fakeAccount) Network() string { return a.network }
 func (a *fakeAccount) Linked() bool    { return true }
 func (a *fakeAccount) Connected() bool { return true }
 func (a *fakeAccount) Status() AccountStatus {
-	return AccountStatus{Account: a.name, Network: a.network}
+	return AccountStatus{Account: a.name, Network: a.network, Linked: true, Connected: true}
 }
-func (a *fakeAccount) Relink(context.Context) error { return nil }
-func (a *fakeAccount) stop()                        {}
+func (a *fakeAccount) stop() {}
+func (a *fakeAccount) Relink(context.Context) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.relinked++
+	return nil
+}
 func (a *fakeAccount) unlink(context.Context) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.unlinked = true
 	return "", nil
 }
-func (a *fakeAccount) send(context.Context, string, string) (*Message, error) {
-	return nil, errors.New("fakeAccount: send not supported")
+func (a *fakeAccount) send(_ context.Context, chat, text string) (*Message, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.sent = append(a.sent, chat+": "+text)
+	return &Message{Account: a.name, Network: a.network, ChatJID: chat, ID: fmt.Sprintf("SENT%d", len(a.sent)),
+		FromMe: true, Timestamp: time.Now(), Kind: "text", Text: text}, nil
 }
 func (a *fakeAccount) fetchMedia(ctx context.Context, m *Message, f *os.File) error {
 	a.fetches.Add(1)
+	if a.fetch == nil {
+		_, err := f.WriteString("media of " + m.ID)
+		return err
+	}
 	return a.fetch(ctx, m, f)
 }
 
