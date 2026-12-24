@@ -46,6 +46,8 @@ First public release.
   message or file), 403 (not in `SEND_ALLOW`), 409 (already linked, or an ID that matches several messages), 501
   (Telegram or transcription not set up), 503 (not connected right now).
 - HTTP API (`/api`), MCP server (`/mcp`) and the `wavelet` command line.
+- `wavelet mcp` serves MCP over stdin/stdout, for clients that start their servers as programs.
+- Fixed: a second copy started by mistake connected to the accounts before noticing that its port was taken.
 - The HTTP API covers everything: one chat or message, a message's media file itself
   (`GET /api/messages/{chat}/{id}/media`), a whole chat as JSON, JSON lines or text (`GET /api/chats/{chat}/export`),
   older history on request (`POST /api/chats/{chat}/history`; also the `fetch_older_messages` MCP tool), the QR code

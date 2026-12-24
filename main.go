@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,6 +19,7 @@ import (
 	"wavelet/internal/store"
 	"wavelet/internal/transcribe"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	wastore "go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -57,13 +59,18 @@ func main() {
 	if cli.Run(cfg, args, version) {
 		return
 	}
+	var stdio mcp.Transport // set for `wavelet mcp`: an MCP client started us and talks over stdin/stdout
+	if len(args) > 0 && args[0] == "mcp" {
+		stdio = &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}
+		os.Stdout = os.Stderr // only MCP messages may reach the real stdout: logs and QR codes go to stderr
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log := waLog.Stdout("wavelet", cfg.LogLevel, false)
 	for _, w := range warnings {
 		log.Warnf("%s", w)
 	}
-	if err := serve(ctx, cfg, log); err != nil {
+	if err := serve(ctx, cfg, log, stdio); err != nil {
 		log.Errorf("%v", err)
 		stop()
 		os.Exit(1)
@@ -71,10 +78,18 @@ func main() {
 }
 
 // serve runs Wavelet until ctx ends (or the HTTP server fails), then stops everything in order: the HTTP server,
-// the accounts, the background work, and last the database.
-func serve(ctx context.Context, cfg config.Config, log waLog.Logger) error {
+// the accounts, the background work, and last the database. With stdio set it also serves MCP there, and stops when
+// that client leaves.
+func serve(ctx context.Context, cfg config.Config, log waLog.Logger, stdio mcp.Transport) error {
 	ctx, cancel := context.WithCancel(ctx) // ends the accounts and background work, also when the HTTP server fails
 	defer cancel()
+
+	// First, so that a second copy stops here: two copies on one database would both connect as the same devices.
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("http (is Wavelet already running?): %w", err)
+	}
+	defer ln.Close()
 
 	sqlDB, dialect, err := store.OpenDatabase(cfg.DatabaseURL)
 	if err != nil {
@@ -167,18 +182,27 @@ func serve(ctx context.Context, cfg config.Config, log waLog.Logger) error {
 		log.Infof("Transcribing %s (%s)", when, conn.transcriber.URL())
 	}
 
-	srv := &http.Server{Addr: cfg.Listen, Handler: protect(routes(conn), cfg.AllowedHosts, cfg.APIToken), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: protect(routes(conn), cfg.AllowedHosts, cfg.APIToken), ReadHeaderTimeout: 10 * time.Second}
 	served := make(chan error, 1)
 	go func() {
-		log.Infof("Listening on %s (HTTP API /api, MCP /mcp)", srv.Addr)
-		served <- srv.ListenAndServe()
+		log.Infof("Listening on %s (HTTP API /api, MCP /mcp)", ln.Addr())
+		served <- srv.Serve(ln)
 	}()
+	var clientLeft chan error // stays nil, so never ready, without stdio
+	if stdio != nil {
+		clientLeft = make(chan error, 1)
+		go func() { clientLeft <- mcpServer(conn).Run(ctx, stdio) }()
+	}
 
 	var failed error
 	select {
 	case <-ctx.Done():
 	case err := <-served:
 		failed = fmt.Errorf("http: %w", err)
+	case err := <-clientLeft:
+		if err != nil && ctx.Err() == nil {
+			failed = fmt.Errorf("mcp: %w", err)
+		}
 	}
 	log.Infof("Shutting down")
 	shut, done := context.WithTimeout(context.Background(), 5*time.Second)

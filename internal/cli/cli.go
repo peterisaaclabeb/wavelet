@@ -22,9 +22,10 @@ import (
 )
 
 // Run handles the helper commands. They talk to the running server, so use them with
-// `docker compose exec wavelet wavelet <command>`. It returns false when no command was given (start the server).
+// `docker compose exec wavelet wavelet <command>`. It returns false when the server should start
+// (no command, serve or mcp).
 func Run(cfg config.Config, args []string, version string) bool {
-	if len(args) == 0 || args[0] == "serve" {
+	if len(args) == 0 || args[0] == "serve" || args[0] == "mcp" {
 		return false
 	}
 	port := "8780"
@@ -119,6 +120,7 @@ func usage() {
 	fmt.Print(`wavelet — self-hosted WhatsApp and Telegram connector
 
   wavelet                   start the server (what the container runs)
+  wavelet mcp               start the server for an MCP client that talks over stdin/stdout (stops with it)
   wavelet status            show the server and every account
   wavelet accounts          list the accounts (WhatsApp numbers, tg:… for Telegram) and their state
   wavelet link [number]     link a WhatsApp number (add an account): shows a pairing code to type on that phone

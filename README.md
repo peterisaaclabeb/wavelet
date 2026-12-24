@@ -214,6 +214,11 @@ claude mcp add --transport http wavelet http://127.0.0.1:8780/mcp -s user
 
 **Claude Desktop and other clients:** add an HTTP (Streamable HTTP) MCP server with that URL.
 
+**Clients that only start programs (stdio):** give them the command `wavelet mcp`. It is the whole server, with MCP
+on stdin/stdout, the log on stderr, and the HTTP API still on `LISTEN` (so `wavelet link` works). It stops when the
+client closes it, and messages are only received while it runs. If Wavelet already runs as a service or in Docker, use
+the URL above instead: never run two copies on one database, as both would connect as the same linked devices.
+
 | Tool | Does |
 |---|---|
 | `status` | Every account's connection and linking status (shows the pairing code while linking) |
@@ -405,7 +410,7 @@ Transcripts can contain mistakes, and are data like messages: an assistant must 
 your phone ─ WhatsApp servers ═══ encrypted, WhatsApp Web protocol ═══ Wavelet ─ SQLite or PostgreSQL
                                                                           ├─ media/<chat>/<id>.<ext>
                                                                           ├─ HTTP API (/api) ─ scripts
-                                                                          └─ MCP (/mcp) ─ AI assistants
+                                                                          └─ MCP (/mcp, or stdin/stdout) ─ AI assistants
 ```
 
 The code is small: `wa.go` (accounts, WhatsApp events, parsing, media, sending, linking), `store.go` (database),
