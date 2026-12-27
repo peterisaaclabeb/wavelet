@@ -84,9 +84,9 @@ env_set() { # env_set file KEY value: replaces the KEY line or adds one, keeping
 }
 
 health() { # health port -> prints the JSON, fails when nothing answers
-  local auth=()
+  local auth=() # ${auth[@]+...}: an empty array is "unbound" in macOS's bash 3.2
   [ -n "${API_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $API_TOKEN")
-  curl -fsS --max-time 3 "${auth[@]}" "http://127.0.0.1:$1/api/health" 2>/dev/null
+  curl -fsS --max-time 3 ${auth[@]+"${auth[@]}"} "http://127.0.0.1:$1/api/health" 2>/dev/null
 }
 
 port_busy() {
@@ -154,10 +154,11 @@ docker_up() { command -v docker >/dev/null 2>&1 && [ -n "$(cd "$REPO" && docker 
 if [ "$MODE" = uninstall ]; then
   if health "$PORT" >/dev/null; then
     auth=(); [ -n "$API_TOKEN" ] && auth=(-H "Authorization: Bearer $API_TOKEN")
-    accounts="$(curl -fsS "${auth[@]}" "http://127.0.0.1:$PORT/api/accounts" 2>/dev/null \
-      | grep -o '"account":"[0-9]*","device":"[^"]*"' | sed 's/"account":"\([0-9]*\)".*/\1/' || true)"
+    accounts="$(curl -fsS ${auth[@]+"${auth[@]}"} "http://127.0.0.1:$PORT/api/accounts" 2>/dev/null \
+      | sed 's/{"account":"/\
+/g' | sed -n '/"linked":true/s/".*//p' || true)"
     if [ -n "$accounts" ] && confirm "Unlink $(echo "$accounts" | wc -l | tr -d ' ') account(s) so they leave Linked devices on the phones?" y; then
-      for a in $accounts; do step "unlink $a" curl -fsS -X DELETE "${auth[@]}" "http://127.0.0.1:$PORT/api/accounts/$a" -o /dev/null; done
+      for a in $accounts; do step "unlink $a" curl -fsS -X DELETE ${auth[@]+"${auth[@]}"} "http://127.0.0.1:$PORT/api/accounts/$a" -o /dev/null; done
     fi
   fi
   if docker_up; then step "stop and remove the Docker container" bash -c "cd '$REPO' && docker compose down"; fi
@@ -300,6 +301,7 @@ fi
 # ---------- plan ----------
 
 VERSION="$(git -C "$REPO" describe --always --tags --dirty 2>/dev/null || echo dev)"
+case "$VERSION" in v[0-9]*) VERSION="${VERSION#v}" ;; esac # v0.1.0 -> 0.1.0, as in the released binaries
 say ""; say "${C}Ready to install:${N}"
 say "  mode:     $MODE"
 say "  data:     $DATA_DIR$([ "$EXISTING" = 1 ] && echo '  (existing settings are kept)')"

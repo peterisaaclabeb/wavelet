@@ -340,7 +340,7 @@ if ($problems.Count -gt 0) {
 $version = 'dev'
 try {
     $described = Invoke-Native { git -C $Repo describe --always --tags --dirty 2>$null }
-    if ($described) { $version = "$described".Trim() }
+    if ($described) { $version = "$described".Trim() -replace '^v(?=\d)', '' }  # 0.1.0, as in the released binaries
 } catch { }
 $binDir = Join-Path $DataDir 'bin'
 $exe = Join-Path $binDir 'wavelet.exe'

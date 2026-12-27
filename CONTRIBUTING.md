@@ -25,13 +25,15 @@ The code is small and flat:
 
 | File | What it does |
 |---|---|
-| `main.go` | Settings, startup, the HTTP API |
+| `main.go` | Startup and shutdown |
+| `api.go`, `api_chats.go` | The HTTP API |
+| `internal/config` | Settings |
 | `account.go` | The `Account` interface and what all accounts share |
 | `wa.go` | WhatsApp accounts (whatsmeow) |
 | `tg.go`, `tg_updates.go` | Telegram accounts (gotd/td): login, then live messages |
-| `store.go`, `tg_store.go` | The database (PostgreSQL or SQLite) |
+| `internal/store` | The database (PostgreSQL or SQLite) |
 | `mcp.go` | The MCP server |
-| `cli.go` | The `wavelet` command line |
+| `internal/cli` | The `wavelet` command line |
 
 Bigger changes have a design note in [docs/design](docs/design) first; open an issue to talk it through before
 writing a lot of code.
