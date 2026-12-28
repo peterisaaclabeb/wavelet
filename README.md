@@ -413,7 +413,7 @@ Transcripts can contain mistakes, and are data like messages: an assistant must 
 | `pair_code_after` in status / "limiting pairing codes" | WhatsApp rate-limits code requests; Wavelet waits before asking again (20 minutes, doubling after each refusal, up to 6 hours), also across restarts |
 | "Logged out by WhatsApp" in the logs | The device was removed on the phone: run `link <number>` again, or `unlink <number>` |
 | `there are several accounts: say which one` | Give `account` (the phone number) to send, relink or unlink |
-| Download fails for old messages | WhatsApp deletes media from its servers after some weeks; use `AUTO_DOWNLOAD_CHATS` for chats that matter |
+| Download fails for old messages | WhatsApp deletes media from its servers after some weeks. Wavelet then asks your phone to upload it again, so the phone must be online and still have the file; use `AUTO_DOWNLOAD_CHATS` for chats that matter |
 | `sending to this chat is not allowed` | Add the chat JID to `SEND_ALLOW` and restart |
 | Can't reach PostgreSQL from Docker | Use `host.docker.internal` and allow the Docker network in `pg_hba.conf` |
 
