@@ -35,6 +35,19 @@ Expect ($code -eq 1 -and "$out" -match "Can't install yet") 'refuses when the po
 # Install
 $out = Run ($native + '-Token')
 Expect ($code -eq 0) 'installs'
+if ($code) {
+    whoami; query session
+    Task | Format-List State, @{ n = 'Logon'; e = { $_.Principal.LogonType } }, @{ n = 'Arguments'; e = { $_.Actions[0].Arguments } }
+    Task | Get-ScheduledTaskInfo | Format-List
+    Write-Host '--- wavelet.log'; Get-Content "$data\wavelet.log" -ErrorAction SilentlyContinue
+    Write-Host '--- the task command, run directly'
+    $a = (Task).Actions[0]
+    $p = Start-Process $a.Execute $a.Arguments -PassThru
+    Start-Sleep 6
+    Health | Out-Host
+    Get-Content "$data\wavelet.log" -ErrorAction SilentlyContinue | Select-Object -First 15
+    exit 1
+}
 $settings = Get-Content "$data\wavelet.env" -ErrorAction SilentlyContinue
 $token = ("$($settings -match '^API_TOKEN=.')" -replace '^API_TOKEN=', '')
 $headers = @{ Authorization = "Bearer $token" }
