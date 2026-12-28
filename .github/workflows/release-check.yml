@@ -1,0 +1,24 @@
+name: Release check
+# Builds every release binary the way release.yml does, without publishing, when something they depend on changes.
+on:
+  pull_request:
+    paths: [.goreleaser.yaml, .github/workflows/release.yml, .github/workflows/release-check.yml, go.mod]
+
+permissions:
+  contents: read
+
+jobs:
+  binaries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: "~> v2"
+          args: release --snapshot --clean --parallelism 1
+      - run: ls -l dist/*.tar.gz dist/*.zip dist/checksums.txt && test "$(ls dist/*.tar.gz dist/*.zip | wc -l)" = 6
