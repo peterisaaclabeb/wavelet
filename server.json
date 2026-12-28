@@ -1,0 +1,31 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.peterisaaclabeb/wavelet",
+  "title": "Wavelet",
+  "description": "Your WhatsApp and Telegram, self-hosted: read, search and (where you allow it) reply.",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/peterisaaclabeb/wavelet",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/peterisaaclabeb/wavelet:0.1.0",
+      "runtimeHint": "docker",
+      "runtimeArguments": [
+        { "type": "named", "name": "--name", "value": "wavelet-mcp", "description": "Lets you link an account with: docker exec -it wavelet-mcp wavelet link" },
+        { "type": "named", "name": "-v", "value": "wavelet-mcp:/data", "description": "Keeps the database, media and linked accounts between runs" }
+      ],
+      "packageArguments": [
+        { "type": "positional", "value": "mcp" }
+      ],
+      "environmentVariables": [
+        { "name": "SEND_ALLOW", "description": "Chats it may send to, comma-separated (WhatsApp JIDs, Telegram tg: IDs). Empty = no sending" },
+        { "name": "TELEGRAM_API_ID", "description": "Your own Telegram API ID, to use Telegram (beta)" },
+        { "name": "TELEGRAM_API_HASH", "description": "Your own Telegram API hash, to use Telegram (beta)", "isSecret": true }
+      ],
+      "transport": { "type": "stdio" }
+    }
+  ]
+}
