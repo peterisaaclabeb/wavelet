@@ -122,6 +122,17 @@ function New-Token {
     return ([Convert]::ToBase64String($bytes)).Replace('+', '-').Replace('/', '_').TrimEnd('=')
 }
 
+# Stops the native Wavelet in $DataDir. Stopping its scheduled task isn't enough: the programs it started keep running.
+function Stop-Native {
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    $bin = (Join-Path $DataDir 'bin') + '\'
+    foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name = 'cmd.exe'")) {
+        if ("$($p.CommandLine)".Contains("${bin}run.cmd")) { Invoke-Native { taskkill /T /F /PID $p.ProcessId *> $null } }
+    }
+    $left = @(Get-Process wavelet -ErrorAction SilentlyContinue | Where-Object { "$($_.Path)".StartsWith($bin, 'OrdinalIgnoreCase') })
+    if ($left) { $left | Stop-Process -Force -ErrorAction SilentlyContinue; $left | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue }
+}
+
 # ---------- what is there already ----------
 
 foreach ($f in 'compose.yaml', 'Dockerfile', 'go.mod', 'wavelet.env.example') {
@@ -197,16 +208,20 @@ if ($Mode -eq 'uninstall') {
     }
     if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
         Invoke-Step "remove the scheduled task '$TaskName'" {
-            Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+            Stop-Native
             Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
-            Get-Process wavelet -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$DataDir*" } | Stop-Process -Force
         }
     }
     if ($Purge) {
         Say "This deletes ${DataDir}: settings, database, WhatsApp device keys and media." 'Yellow'
         $typed = 'delete'
         if (-not $Yes) { $typed = Read-Host "Type 'delete' to confirm" }
-        if ($typed -eq 'delete') { Invoke-Step "delete $DataDir" { Remove-Item -Recurse -Force $DataDir } } else { Say 'Data kept.' }
+        if ($typed -eq 'delete') { Invoke-Step "delete $DataDir" {
+                for ($i = 1; Test-Path -LiteralPath $DataDir; $i++) {  # Windows can hold files for a moment after a program stops
+                    try { Remove-Item -LiteralPath $DataDir -Recurse -Force } catch { if ($i -ge 10) { throw }; Start-Sleep -Seconds 1 }
+                }
+            }
+        } else { Say 'Data kept.' }
     } else {
         Say "Data kept in $DataDir (run with -Purge to delete it)."
     }
@@ -398,17 +413,26 @@ if ($docker) {
         Push-Location $Repo
         try {
             $env:CGO_ENABLED = '0'
-            Invoke-Native { go build -trimpath -ldflags "-s -w -X main.version=$version" -o $exe . }
+            Invoke-Native { go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$exe.new" . }
             if ($LASTEXITCODE -ne 0) { Fail 'go build failed (see above)' }
         } finally { Pop-Location }
     }
     Invoke-Step "register the scheduled task '$TaskName' (starts when you log in, restarts if it stops)" {
+        Stop-Native
         if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
-            Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
             Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
         }
-        $cmd = "/c `"`"$exe`" serve --config `"$envPath`" >> `"$logFile`" 2>&1`""
-        $action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\conhost.exe" -Argument "--headless cmd.exe $cmd" -WorkingDirectory $DataDir
+        Move-Item -LiteralPath "$exe.new" -Destination $exe -Force
+        # A script, because conhost drops the quotes of a longer command (folders with a space), and because it hides
+        # Wavelet's exit code from Task Scheduler, which then never restarts it. ping is the wait: timeout needs a console.
+        $runCmd = Join-Path $binDir 'run.cmd'
+        Set-Content -LiteralPath $runCmd -Encoding ASCII -Value @(
+            '@echo off'
+            ':run'
+            '"%~dp0wavelet.exe" serve --config "%~dp0..\wavelet.env" >> "%~dp0..\wavelet.log" 2>&1'
+            'ping -n 31 127.0.0.1 >nul'
+            'goto run')
+        $action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\conhost.exe" -Argument "--headless cmd.exe /c `"$runCmd`"" -WorkingDirectory $DataDir
         $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
         $taskSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
             -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
