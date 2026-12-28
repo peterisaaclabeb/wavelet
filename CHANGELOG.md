@@ -3,7 +3,7 @@
 What changed in each release. Versions follow [Semantic Versioning](https://semver.org); until 1.0, a minor version
 (0.x) may change settings or the API, and says so here.
 
-## Unreleased
+## 0.1.0
 
 First public release.
 
@@ -36,22 +36,24 @@ First public release.
 - Any OpenAI-compatible transcription endpoint can be used instead.
 
 ### Everything else
-- Fixed: WhatsApp media downloads failed with "invalid media hmac" on Docker Desktop for Windows (the media folder's
-  bind mount served stale reads). Download errors now say whether WhatsApp deleted the file or it didn't verify.
-- Fixed: two Telegram accounts could share each other's media file and transcript for a message with the same ID in
-  the same chat. Telegram media now goes in `media/<account>/<chat>/`.
-- Fixed: the CLI printed an empty status for a wrong `API_TOKEN` (it now says so), and sending to a number written
-  with spaces or dashes (`+44 7700 900-123`) was refused.
-- Fixed: the HTTP API answered 400 for most failures. It now says what went wrong by status: 404 (no such account,
-  message or file), 403 (not in `SEND_ALLOW`), 409 (already linked, or an ID that matches several messages), 501
-  (Telegram or transcription not set up), 503 (not connected right now).
 - HTTP API (`/api`), MCP server (`/mcp`) and the `wavelet` command line.
 - `wavelet mcp` serves MCP over stdin/stdout, for clients that start their servers as programs.
-- Fixed: a second copy started by mistake connected to the accounts before noticing that its port was taken.
 - The HTTP API covers everything: one chat or message, a message's media file itself
   (`GET /api/messages/{chat}/{id}/media`), a whole chat as JSON, JSON lines or text (`GET /api/chats/{chat}/export`),
   older history on request (`POST /api/chats/{chat}/history`; also the `fetch_older_messages` MCP tool), the QR code
   of a WhatsApp link in progress (`qr`), and `SEND_ALLOW` and `AUTO_DOWNLOAD_CHATS` changed while running
-  (`PATCH /api/settings`, kept until reset; not over MCP). Full reference: [docs/api.md](docs/api.md).
+  (`PATCH /api/settings`, kept until reset; not over MCP). Full reference: [docs/api.md](https://github.com/peterisaaclabeb/wavelet/blob/master/docs/api.md).
 - Installers for Linux, macOS and Windows (Docker with SQLite or PostgreSQL, or a native service).
 - Release binaries and a multi-arch Docker image on ghcr.io.
+
+### Fixed since the first `:edge` images
+- WhatsApp media downloads failed with "invalid media hmac" on Docker Desktop for Windows (the media folder's
+  bind mount served stale reads). Download errors now say whether WhatsApp deleted the file or it didn't verify.
+- Two Telegram accounts could share each other's media file and transcript for a message with the same ID in
+  the same chat. Telegram media now goes in `media/<account>/<chat>/`.
+- The CLI printed an empty status for a wrong `API_TOKEN` (it now says so), and sending to a number written
+  with spaces or dashes (`+44 7700 900-123`) was refused.
+- The HTTP API answered 400 for most failures. It now says what went wrong by status: 404 (no such account,
+  message or file), 403 (not in `SEND_ALLOW`), 409 (already linked, or an ID that matches several messages), 501
+  (Telegram or transcription not set up), 503 (not connected right now).
+- A second copy started by mistake connected to the accounts before noticing that its port was taken.

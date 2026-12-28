@@ -19,11 +19,7 @@ archives:
 checksum:
   name_template: checksums.txt
 
-changelog:
-  use: github
-  filters:
-    exclude: ["^Merge "]
-
+# The release notes are this version's section of CHANGELOG.md (release.yml passes them).
 release:
   footer: |
     **Docker:** `docker pull ghcr.io/peterisaaclabeb/wavelet:{{ .Version }}`, or see the README's Install section.

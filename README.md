@@ -126,6 +126,32 @@ Check it: `docker compose exec wavelet wavelet status`. To add another number, r
 
 Wavelet listens on `127.0.0.1:8780` only. See [Security](#security) before exposing it anywhere else.
 
+### Without building it
+
+**Docker image** (amd64 and arm64):
+
+```sh
+docker run -d --name wavelet --restart unless-stopped -p 127.0.0.1:8780:8780 \
+  -v "$HOME/.wavelet:/data" -e HOST_MEDIA_DIR="$HOME/.wavelet/media" ghcr.io/peterisaaclabeb/wavelet:latest
+docker exec -it wavelet wavelet link
+```
+
+Pass other [settings](#settings-datawaveletenv) with `-e`, or a file with `--env-file`. `:0.1` stays on that series,
+and `:edge` is the current `master`.
+
+**Binaries** for Linux, macOS and Windows are on the [Releases page](https://github.com/peterisaaclabeb/wavelet/releases),
+with checksums. They aren't signed, so macOS and Windows may ask you to confirm the first run. Copy
+`wavelet.env.example` to `wavelet.env`, set these (the defaults are for Docker), and run
+`wavelet --config wavelet.env serve`, then `wavelet --config wavelet.env link` in another terminal:
+
+```sh
+DATABASE_URL=sqlite:///home/me/.wavelet/wavelet.db
+MEDIA_DIR=/home/me/.wavelet/media
+LISTEN=127.0.0.1:8780
+```
+
+Keep `127.0.0.1` in `LISTEN`: without it, other machines on your network can reach Wavelet.
+
 ## Using PostgreSQL instead
 
 Create a database and user (PostgreSQL 12 or newer):
@@ -326,7 +352,6 @@ own pairing, connection and history. They share one database, media folder and s
 Telegram support is complete but new: it hasn't had much real-world use yet, so please
 [report anything odd](https://github.com/peterisaaclabeb/wavelet/issues/new?template=bug_report.yml).
 
-
 Wavelet logs in to Telegram as you, the way Telegram Desktop does (not as a bot), and shows up in Telegram under
 *Settings › Devices*. It stores new messages, edits and deletes as they arrive, and after a restart it catches up
 on what it missed. Telegram doesn't send your history when you log in, so after the first login Wavelet fetches the
@@ -372,7 +397,8 @@ Transcripts can contain mistakes, and are data like messages: an assistant must 
 
 ## Updating, backups, uninstalling
 
-- **Update:** `git pull && docker compose up -d --build`. The database is upgraded automatically (back it up first).
+- **Update:** `git pull`, then run the installer again (or `docker compose up -d --build` if you installed by hand).
+  The database is upgraded automatically (back it up first).
 - **Back up:** the data folder (for SQLite, stop Wavelet first or use `sqlite3 data/wavelet.db ".backup copy.db"`),
   or `pg_dump` for PostgreSQL. The database holds the device's encryption keys: keep backups private.
 - **Uninstall:** `wavelet unlink <account>` for each account (or remove "Wavelet" from Linked devices on each phone),
@@ -413,8 +439,9 @@ your phone ─ WhatsApp servers ═══ encrypted, WhatsApp Web protocol ═�
                                                                           └─ MCP (/mcp, or stdin/stdout) ─ AI assistants
 ```
 
-The code is small: `wa.go` (accounts, WhatsApp events, parsing, media, sending, linking), `store.go` (database),
-`main.go` (startup and HTTP API), `mcp.go` (MCP tools), `cli.go` (command line), `install.sh` / `install.ps1`.
+The code is small: `wa.go` (accounts, WhatsApp events, parsing, media, sending, linking), `tg*.go` (Telegram),
+`main.go` (startup), `api.go` (HTTP API), `mcp.go` (MCP tools), `internal/store` (database), `internal/cli` (command
+line), `install.sh` / `install.ps1`.
 
 ## Development
 
