@@ -3,6 +3,11 @@
 What changed in each release. Versions follow [Semantic Versioning](https://semver.org); until 1.0, a minor version
 (0.x) may change settings or the API, and says so here.
 
+## Unreleased
+
+- Windows, installed without Docker: Wavelet never started if the data folder's path has a space (such as a user name
+  with one), upgrading left the old version running, and it didn't start again after a crash.
+
 ## 0.1.1
 
 - Wavelet is now listed in the official MCP Registry, as `io.github.peterisaaclabeb/wavelet`.

@@ -1,0 +1,20 @@
+name: Windows installer
+# Installs, upgrades and uninstalls Wavelet on a real Windows machine (native mode: GitHub's have no Linux containers).
+on:
+  pull_request:
+    paths: [install.ps1, .github/test-install.ps1, .github/workflows/windows-installer.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - shell: powershell
+        run: .\.github\test-install.ps1
