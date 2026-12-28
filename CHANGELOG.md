@@ -3,9 +3,9 @@
 What changed in each release. Versions follow [Semantic Versioning](https://semver.org); until 1.0, a minor version
 (0.x) may change settings or the API, and says so here.
 
-## Unreleased
+## 0.1.1
 
-- Each release is also listed in the official MCP Registry, as `io.github.peterisaaclabeb/wavelet`.
+- Wavelet is now listed in the official MCP Registry, as `io.github.peterisaaclabeb/wavelet`.
 
 ## 0.1.0
 
