@@ -62,7 +62,8 @@ jobs:
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"
-          args: release --clean --release-notes=${{ runner.temp }}/notes.md
+          # One target at a time: each needs over 5 GB of memory, and several at once shut the runner (16 GB) down.
+          args: release --clean --parallelism 1 --release-notes=${{ runner.temp }}/notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

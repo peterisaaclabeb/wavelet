@@ -6,6 +6,7 @@ What changed in each release. Versions follow [Semantic Versioning](https://semv
 ## 0.1.1
 
 - Wavelet is now listed in the official MCP Registry, as `io.github.peterisaaclabeb/wavelet`.
+- Binaries for Linux, macOS and Windows on the Releases page (building them failed for 0.1.0).
 
 ## 0.1.0
 
