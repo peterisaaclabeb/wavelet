@@ -5,6 +5,8 @@ What changed in each release. Versions follow [Semantic Versioning](https://semv
 
 ## Unreleased
 
+- WhatsApp: when a photo or file is no longer on WhatsApp's servers, Wavelet asks your phone to upload it again. The
+  phone must be online and still have it.
 - Windows, installed without Docker: Wavelet never started if the data folder's path has a space (such as a user name
   with one), upgrading left the old version running, and it didn't start again after a crash.
 
