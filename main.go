@@ -135,14 +135,19 @@ func serve(ctx context.Context, cfg config.Config, log waLog.Logger, stdio mcp.T
 	conn := &Connector{
 		base: ctx, container: container, clientLog: waLog.Stdout("client", "WARN", false), store: st, log: log,
 		dbName: dbName, deviceName: cfg.DeviceName, tokenRequired: cfg.APIToken != "",
-		media:     media.New(cfg.MediaDir, cfg.HostMediaDir),
-		sendAllow: setOf(cfg.SendAllow), autoDownload: setOf(cfg.AutoDownload), defaultPhone: accountName(cfg.PairPhone),
+		media:    media.New(cfg.MediaDir, cfg.HostMediaDir),
+		readOnly: cfg.ReadOnly, readOnlyUnset: cfg.ReadOnlyUnset, autoDownload: setOf(cfg.AutoDownload), defaultPhone: accountName(cfg.PairPhone),
 		tgAPIID: cfg.Telegram.APIID, tgAPIHash: cfg.Telegram.APIHash, tgChannels: cfg.Telegram.Channels, tgHistory: cfg.Telegram.History,
 		transcriber:    transcribe.New(cfg.Transcribe),
 		transcribeAuto: cfg.Transcribe.Auto,
 	}
 	if err := conn.loadSettings(ctx); err != nil {
 		return fmt.Errorf("settings changed over the API: %w", err)
+	}
+	if conn.isReadOnly() {
+		log.Infof("Read-only: sending is off")
+	} else {
+		log.Infof("Sending is on, to any chat (READ_ONLY=true turns it off)")
 	}
 	conn.startWorkers(ctx)
 	tgNames, err := st.TGAccounts(ctx)

@@ -7,34 +7,31 @@ import (
 	"time"
 )
 
-// SEND_ALLOW changed over the API is kept in the database: after a restart it still replaces wavelet.env's, until
-// it is reset.
+// Settings changed over the API are kept in the database: after a restart they still replace wavelet.env's, until
+// they are reset.
 func TestSettingsChangedOverTheAPI(t *testing.T) {
 	st := newSQLiteStore(t)
 	ctx := context.Background()
 	start := func() *Connector {
-		c := connectorOn(t, st) // wavelet.env: SEND_ALLOW=447700900222@s.whatsapp.net,tg:500
+		c := connectorOn(t, st) // wavelet.env: AUTO_DOWNLOAD_CHATS=tg:500
+		c.autoDownload = set("tg:500")
 		if err := c.loadSettings(ctx); err != nil {
 			t.Fatal(err)
 		}
 		return c
 	}
 	c := start()
-	list := []string{"+44 7700 900333"}
-	s, err := c.ChangeSettings(ctx, SettingsChange{SendAllow: &list})
-	if err != nil || strings.Join(s.SendAllow, ",") != "447700900333@s.whatsapp.net" || strings.Join(s.Changed, ",") != "send_allow" {
+	on, list := true, []string{"+44 7700 900333"}
+	s, err := c.ChangeSettings(ctx, SettingsChange{ReadOnly: &on, AutoDownloadChats: &list})
+	if err != nil || !s.ReadOnly || strings.Join(s.AutoDownloadChats, ",") != "447700900333@s.whatsapp.net" ||
+		strings.Join(s.Changed, ",") != "auto_download_chats,read_only" {
 		t.Fatalf("changed: %+v, %v", s, err)
 	}
-	if !c.mayMessage("447700900333@s.whatsapp.net") || c.mayMessage("tg:500") {
-		t.Fatal("the new list isn't the one used")
-	}
-
-	c = start() // a restart
-	if !c.mayMessage("447700900333@s.whatsapp.net") || c.mayMessage("tg:500") {
+	if c = start(); !c.isReadOnly() || !c.autoDownloads("447700900333@s.whatsapp.net") || c.autoDownloads("tg:500") {
 		t.Fatal("the change was lost in the restart")
 	}
 	empty := []string{}
-	if s, err := c.ChangeSettings(ctx, SettingsChange{AutoDownloadChats: &empty}); err != nil || len(s.AutoDownloadChats) != 0 {
+	if s, err := c.ChangeSettings(ctx, SettingsChange{AutoDownloadChats: &empty}); err != nil || len(s.AutoDownloadChats) != 0 || !s.ReadOnly {
 		t.Fatalf("emptied: %+v, %v", s, err)
 	}
 	if c = start(); len(c.Settings().AutoDownloadChats) != 0 {
@@ -42,11 +39,48 @@ func TestSettingsChangedOverTheAPI(t *testing.T) {
 	}
 
 	s, err = c.ResetSettings(ctx)
-	if err != nil || strings.Join(s.SendAllow, ",") != "447700900222@s.whatsapp.net,tg:500" || len(s.Changed) != 0 {
+	if err != nil || s.ReadOnly || strings.Join(s.AutoDownloadChats, ",") != "tg:500" || len(s.Changed) != 0 {
 		t.Fatalf("reset: %+v, %v", s, err)
 	}
-	if c = start(); !c.mayMessage("tg:500") {
+	if c = start(); c.isReadOnly() || !c.autoDownloads("tg:500") {
 		t.Fatal("the reset was lost in the restart")
+	}
+}
+
+// An install whose database still has the old list of chats to send to starts read-only, until the owner chooses.
+func TestUpgradeFromSendAllow(t *testing.T) {
+	st := newSQLiteStore(t)
+	ctx := context.Background()
+	start := func(unset bool) *Connector {
+		c := connectorOn(t, st)
+		c.readOnlyUnset = unset
+		if err := c.loadSettings(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	if start(true).isReadOnly() {
+		t.Fatal("a new install is read-only")
+	}
+	if err := st.SetState(ctx, oldSendAllowKey, "list:tg:500"); err != nil {
+		t.Fatal(err)
+	}
+	if !start(true).isReadOnly() {
+		t.Fatal("the upgrade opened sending to every chat")
+	}
+	if start(false).isReadOnly() {
+		t.Fatal("READ_ONLY=false in wavelet.env was ignored")
+	}
+	off := false
+	if s, err := start(true).ChangeSettings(ctx, SettingsChange{ReadOnly: &off}); err != nil || s.ReadOnly {
+		t.Fatalf("turning sending on: %+v, %v", s, err)
+	}
+	c := start(true)
+	if c.isReadOnly() {
+		t.Fatal("the choice was lost in the restart")
+	}
+	if s, err := c.ResetSettings(ctx); err != nil || !s.ReadOnly {
+		t.Fatalf("a reset opened sending to every chat: %+v, %v", s, err)
 	}
 }
 

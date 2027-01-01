@@ -352,7 +352,7 @@ func (a *waAccount) saveEvent(ctx context.Context, e *events.Message, live bool)
 }
 
 // canonicalChat files direct chats under the phone-number JID (…@s.whatsapp.net) even when WhatsApp addresses them
-// by their hidden "LID" (…@lid), so one person is one chat and SEND_ALLOW / AUTO_DOWNLOAD_CHATS entries match.
+// by their hidden "LID" (…@lid), so one person is one chat and AUTO_DOWNLOAD_CHATS entries match.
 func (a *waAccount) canonicalChat(ctx context.Context, chat types.JID, info *types.MessageInfo) types.JID {
 	if chat.Server != types.HiddenUserServer {
 		return chat
@@ -440,6 +440,7 @@ func (a *waAccount) send(ctx context.Context, chat, text string) (*Message, erro
 	if err != nil {
 		return nil, err
 	}
+	jid = a.canonicalChat(ctx, jid, &types.MessageInfo{})
 	cl := a.client()
 	wm := &waE2E.Message{Conversation: proto.String(text)}
 	resp, err := cl.SendMessage(ctx, jid, wm)
@@ -672,6 +673,27 @@ func parseRecipient(to string) (types.JID, error) {
 		return types.JID{}, fmt.Errorf("%q is not a phone number or WhatsApp JID", to)
 	}
 	return types.NewJID(digits, types.DefaultUserServer), nil
+}
+
+// waSendable checks that chat is a person or a group, and returns its JID without a device. Anything else is refused:
+// status@broadcast, for one, would post a status to all your contacts.
+func waSendable(chat string) (string, error) {
+	jid, err := types.ParseJID(chat)
+	if err != nil {
+		return "", err
+	}
+	switch jid.Server {
+	case types.DefaultUserServer:
+		if !phoneRe.MatchString(jid.User) {
+			return "", fmt.Errorf("%q isn't a phone number with its country code (e.g. 447700900123)", jid.User)
+		}
+		return jid.ToNonAD().String(), nil
+	case types.GroupServer, types.HiddenUserServer:
+		if jid.User != "" {
+			return jid.ToNonAD().String(), nil
+		}
+	}
+	return "", fmt.Errorf("can't send to %s: only to people and groups", chat)
 }
 
 // linkLoop keeps offering a fresh pairing code (or QR) until the phone links this device.

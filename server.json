@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.peterisaaclabeb/wavelet",
   "title": "Wavelet",
-  "description": "Your WhatsApp and Telegram, self-hosted: read, search and (where you allow it) reply.",
+  "description": "Your WhatsApp and Telegram, self-hosted: read, search and reply, or keep it read-only.",
   "version": "0.1.0",
   "repository": {
     "url": "https://github.com/peterisaaclabeb/wavelet",
@@ -21,7 +21,7 @@
         { "type": "positional", "value": "mcp" }
       ],
       "environmentVariables": [
-        { "name": "SEND_ALLOW", "description": "Chats it may send to, comma-separated (WhatsApp JIDs, Telegram tg: IDs). Empty = no sending" },
+        { "name": "READ_ONLY", "description": "true = it never sends anything. Default: false, it can send to any chat" },
         { "name": "TELEGRAM_API_ID", "description": "Your own Telegram API ID, to use Telegram (beta)" },
         { "name": "TELEGRAM_API_HASH", "description": "Your own Telegram API hash, to use Telegram (beta)", "isSecret": true }
       ],

@@ -36,7 +36,7 @@ A failed request answers `{"error": "what went wrong"}` (the routes inherited fr
 |---|---|
 | 400 | The request can't be done as asked: bad JSON, an unreadable phone number or time, a message with no media |
 | 401 | Missing or wrong `API_TOKEN` |
-| 403 | A chat not in `SEND_ALLOW`, or a host not in `ALLOWED_HOSTS` |
+| 403 | Sending while Wavelet is read-only (`READ_ONLY`), or a host not in `ALLOWED_HOSTS` |
 | 404 | No such account, chat, message or file (also: WhatsApp deleted an old file from its servers and the phone didn't upload it again) |
 | 409 | Already linked, or an ID that matches several chats or messages (say which account or chat) |
 | 415 | A `POST` or `PATCH` without `Content-Type: application/json` |
@@ -54,19 +54,19 @@ A failed request answers `{"error": "what went wrong"}` (the routes inherited fr
 
 ```json
 {"connected": true, "linked": true, "accounts": [ … ], "database": "PostgreSQL",
- "send_allowed_chats": 2, "auto_download_chats": 0, "version": "0.1.0", "server_time": "2026-12-21T09:00:00+02:00"}
+ "read_only": false, "auto_download_chats": 0, "version": "0.1.0", "server_time": "2026-12-21T09:00:00+02:00"}
 ```
 
-`connected`: every linked account is connected. `linked`: at least one is. `accounts`: as in `GET /api/accounts`.
+`connected`: every linked account is connected. `linked`: at least one is. `read_only`: sending is off. `accounts`: as in `GET /api/accounts`.
 
 ### `GET /api/settings`
 
 The settings in effect (never the token, the Telegram API hash or a password):
 
 ```json
-{"database": "PostgreSQL", "device_name": "Wavelet", "send_allow": ["120363000000000000@g.us", "tg:42"],
+{"database": "PostgreSQL", "device_name": "Wavelet", "read_only": true,
  "auto_download_chats": [], "media_dir": "C:\\Users\\me\\.wavelet\\media", "api_token_required": false,
- "telegram": true, "transcribe": "auto", "changed_over_api": ["send_allow"]}
+ "telegram": true, "transcribe": "auto", "changed_over_api": ["read_only"]}
 ```
 
 `transcribe` is `auto` (new voice notes as they arrive), `on request` or `off`. `changed_over_api` lists the
@@ -74,19 +74,19 @@ settings changed with `PATCH /api/settings`.
 
 ### `PATCH /api/settings`
 
-Changes `SEND_ALLOW` and `AUTO_DOWNLOAD_CHATS` while Wavelet runs. Give either or both; each replaces its whole list:
+Changes `READ_ONLY` and `AUTO_DOWNLOAD_CHATS` while Wavelet runs. Give either or both; the list replaces the whole one:
 
 ```json
-{"send_allow": ["+44 7700 900123", "120363000000000000@g.us", "tg:42"], "auto_download_chats": []}
+{"read_only": true, "auto_download_chats": ["+44 7700 900123", "120363000000000000@g.us", "tg:42"]}
 ```
 
-Chats are checked and written in their stored form. The change is kept in the database and replaces the list in
+Chats are checked and written in their stored form. The change is kept in the database and replaces the value in
 `wavelet.env`, also after a restart, until it is reset. Answers the settings, as `GET /api/settings`. This is not
-offered over MCP: an assistant must not widen whom it may message.
+offered over MCP: an assistant must not turn sending on for itself.
 
 ### `POST /api/settings/reset`
 
-Goes back to the lists in `wavelet.env`. Body: `{}`. Answers the settings.
+Goes back to the settings in `wavelet.env`. Body: `{}`. Answers the settings.
 
 ## Accounts
 
@@ -231,7 +231,7 @@ transcribe. 501 when `TRANSCRIBE_URL` isn't set.
 ### `POST /api/send`
 
 Sends a text message. Body: `{"to": "...", "text": "...", "account": "..."}`. `to` is a WhatsApp number or JID, or a
-Telegram `tg:` chat, and must be in `SEND_ALLOW` (else 403). `account` is needed when several accounts are linked on
+Telegram `tg:` chat: any person or group. 403 while Wavelet is read-only. `account` is needed when several accounts are linked on
 that network. `{"success": true, "id": "...", "account": "..."}`. Older names `recipient` and `message` also work.
 
 ## Examples
@@ -250,9 +250,9 @@ curl -o suppliers.txt "http://127.0.0.1:8780/api/chats/120363000000000000@g.us/e
 curl -o photo.jpg "http://127.0.0.1:8780/api/messages/120363000000000000@g.us/AC23BF/media"
 ```
 
-Fetch 200 older messages of a Telegram chat, then allow sending to it:
+Fetch 200 older messages of a Telegram chat, then make Wavelet read-only:
 
 ```sh
 curl -X POST -H "Content-Type: application/json" -d '{"count":200}' http://127.0.0.1:8780/api/chats/tg:42/history
-curl -X PATCH -H "Content-Type: application/json" -d '{"send_allow":["tg:42"]}' http://127.0.0.1:8780/api/settings
+curl -X PATCH -H "Content-Type: application/json" -d '{"read_only":true}' http://127.0.0.1:8780/api/settings
 ```

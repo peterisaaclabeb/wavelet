@@ -50,7 +50,7 @@ Expect (Task) 'registers the scheduled task'
 Expect ($LASTEXITCODE -eq 0) 'the wavelet command works'
 
 # Upgrade
-Add-Content "$data\wavelet.env" 'SEND_ALLOW=447700900123@s.whatsapp.net'
+Add-Content "$data\wavelet.env" 'AUTO_DOWNLOAD_CHATS=447700900123@s.whatsapp.net'
 git -C $repo tag v99.0.0
 $out = Run $native
 Expect ($code -eq 0) 'upgrades'
@@ -58,7 +58,7 @@ $second = (Health).version
 Expect ($second -eq '99.0.0') "the new version is running ($first -> $second)"
 Expect ((Processes).Count -eq 1) "one Wavelet is running ($((Processes).Count))"
 $settings = Get-Content "$data\wavelet.env"
-Expect (($settings -contains "API_TOKEN=$token") -and ($settings -contains 'SEND_ALLOW=447700900123@s.whatsapp.net')) 'an upgrade keeps the settings'
+Expect (($settings -contains "API_TOKEN=$token") -and ($settings -contains 'AUTO_DOWNLOAD_CHATS=447700900123@s.whatsapp.net')) 'an upgrade keeps the settings'
 
 # Crash
 Processes | Stop-Process -Force

@@ -19,7 +19,7 @@ import (
 )
 
 // Account is one linked (or being linked) account on a messaging network. The Connector holds what accounts
-// share and does the network-neutral work (choosing an account, SEND_ALLOW, the media folder); an Account
+// share and does the network-neutral work (choosing an account, READ_ONLY, the media folder); an Account
 // does what only its network can.
 type Account interface {
 	Name() string    // unique across networks: "447700900456" (WhatsApp), "tg:447700900456" (Telegram)
@@ -29,7 +29,7 @@ type Account interface {
 	Status() AccountStatus
 	Relink(ctx context.Context) error
 
-	// send sends text to chat (already checked against SEND_ALLOW) and returns the message it became (the connector
+	// send sends text to chat (sending is already known to be on) and returns the message it became (the connector
 	// stores it).
 	send(ctx context.Context, chat, text string) (*Message, error)
 	// fetchMedia writes the media of m (a message with a media type) to f.
@@ -45,20 +45,22 @@ type Account interface {
 
 // Connector runs every account and holds what they share: the database, settings and media folder.
 type Connector struct {
-	base                          context.Context // ends when the server stops
-	store                         *Store
-	log                           waLog.Logger
-	dbName                        string // "PostgreSQL" or "SQLite"
-	deviceName                    string // DEVICE_NAME
-	tokenRequired                 bool   // API_TOKEN is set
-	media                         media.Dir
-	listsMu                       sync.RWMutex       // guards the two lists below, which can change while running (see settings.go)
-	sendAllow                     map[string]bool    // chats we may send to (from any account); empty = nobody
-	autoDownload                  map[string]bool    // chats whose media is downloaded as it arrives (in any account)
-	envSendAllow, envAutoDownload map[string]bool    // the lists in wavelet.env, for a reset…
-	envKept                       bool               // …once kept
-	startLoop                     func(loop func())  // starts an account's connection loop (nil: in a goroutine; tests: not at all)
-	downloads                     singleflight.Group // by mediaKey: one fetch for callers asking at once
+	base            context.Context // ends when the server stops
+	store           *Store
+	log             waLog.Logger
+	dbName          string // "PostgreSQL" or "SQLite"
+	deviceName      string // DEVICE_NAME
+	tokenRequired   bool   // API_TOKEN is set
+	media           media.Dir
+	settingsMu      sync.RWMutex    // guards the settings below, which can change while running (see settings.go)
+	readOnly        bool            // sending is off, for every account
+	readOnlyUnset   bool            // READ_ONLY isn't set (see loadSettings)
+	autoDownload    map[string]bool // chats whose media is downloaded as it arrives (in any account)
+	envReadOnly     bool            // wavelet.env's settings, for a reset…
+	envAutoDownload map[string]bool
+	envKept         bool               // …once kept
+	startLoop       func(loop func())  // starts an account's connection loop (nil: in a goroutine; tests: not at all)
+	downloads       singleflight.Group // by mediaKey: one fetch for callers asking at once
 
 	// Voice-note transcription (off while transcriber is nil)
 	transcriber    *transcribe.Client
@@ -195,14 +197,20 @@ func normalizeChat(to string) (network, chat string, err error) {
 	return netWhatsApp, jid.String(), nil
 }
 
-// Send sends a text from account ("" = the only linked account on the chat's network) to a chat in SEND_ALLOW.
+// Send sends a text from account ("" = the only linked account on the chat's network) to any chat, unless Wavelet is
+// read-only.
 func (c *Connector) Send(ctx context.Context, account, to, text string) (*Message, error) {
+	if c.isReadOnly() {
+		return nil, errReadOnly
+	}
 	network, chat, err := normalizeChat(to)
 	if err != nil {
 		return nil, err
 	}
-	if !c.mayMessage(chat) {
-		return nil, errNotAllowed
+	if network == netWhatsApp {
+		if chat, err = waSendable(chat); err != nil {
+			return nil, err
+		}
 	}
 	if strings.TrimSpace(text) == "" {
 		return nil, errors.New("empty message")

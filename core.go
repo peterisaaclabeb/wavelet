@@ -32,10 +32,10 @@ var (
 	networkLabel = core.NetworkLabel
 	tgHistoryKey = store.TGHistoryKey
 
-	errNoAccount  = core.ErrNoAccount
-	errNotAllowed = core.ErrNotAllowed
-	errNoMedia    = core.ErrNoMedia
-	errAmbiguous  = core.ErrAmbiguous
+	errNoAccount = core.ErrNoAccount
+	errReadOnly  = core.ErrReadOnly
+	errNoMedia   = core.ErrNoMedia
+	errAmbiguous = core.ErrAmbiguous
 
 	errNotFound     = core.ErrNotFound
 	errNotConnected = core.ErrNotConnected

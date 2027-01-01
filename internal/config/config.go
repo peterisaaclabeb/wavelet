@@ -22,11 +22,14 @@ type Config struct {
 	AllowedHosts []string
 	MediaDir     string // where media is saved
 	HostMediaDir string // the same folder as the host sees it ("" = MediaDir)
-	SendAllow    []string
-	AutoDownload []string // chats whose media is downloaded as it arrives
-	PairPhone    string   // the number POST /api/accounts links when the request gives none
-	Telegram     Telegram
-	Transcribe   Transcribe
+	ReadOnly     bool   // sending is off
+	// READ_ONLY isn't set. ReadOnly is then true if SEND_ALLOW, the list of chats it replaced, is still there (even
+	// empty, which meant no sending): an upgrade must not let an install send to more chats than before.
+	ReadOnlyUnset bool
+	AutoDownload  []string // chats whose media is downloaded as it arrives
+	PairPhone     string   // the number POST /api/accounts links when the request gives none
+	Telegram      Telegram
+	Transcribe    Transcribe
 }
 
 // Telegram is off while APIID is 0.
@@ -96,7 +99,6 @@ func Load(args []string, lookup func(string) (string, bool), home string) (cfg C
 		AllowedHosts: List(get("ALLOWED_HOSTS")),
 		MediaDir:     or("MEDIA_DIR", "/data/media"),
 		HostMediaDir: get("HOST_MEDIA_DIR"),
-		SendAllow:    List(get("SEND_ALLOW")),
 		AutoDownload: List(get("AUTO_DOWNLOAD_CHATS")),
 		PairPhone:    get("PAIR_PHONE"),
 		Transcribe: Transcribe{URL: get("TRANSCRIBE_URL"), Model: get("TRANSCRIBE_MODEL"),
@@ -105,6 +107,27 @@ func Load(args []string, lookup func(string) (string, bool), home string) (cfg C
 	}
 	warn := func(format string, a ...any) { warnings = append(warnings, fmt.Sprintf(format, a...)) }
 
+	_, oldList := file["SEND_ALLOW"]
+	if _, ok := lookup("SEND_ALLOW"); ok {
+		oldList = true
+	}
+	switch v := get("READ_ONLY"); {
+	case v == "":
+		cfg.ReadOnlyUnset, cfg.ReadOnly = true, oldList
+		if oldList {
+			warn("SEND_ALLOW is no longer used: sending is off until you choose. Replace it with READ_ONLY=false (send to any chat) or READ_ONLY=true (never send)")
+		}
+	default:
+		b, perr := strconv.ParseBool(v)
+		if perr != nil {
+			warn("READ_ONLY must be true or false: using true, so sending is off")
+			b = true
+		}
+		cfg.ReadOnly = b
+		if oldList {
+			warn("SEND_ALLOW is no longer used: remove it (READ_ONLY turns sending on or off, for every chat)")
+		}
+	}
 	if id, hash, terr := telegramKeys(get("TELEGRAM_API_ID"), get("TELEGRAM_API_HASH")); terr != nil {
 		warn("Telegram stays off: %v", terr)
 	} else {

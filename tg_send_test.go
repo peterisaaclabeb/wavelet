@@ -51,16 +51,17 @@ func TestTelegramNormalizeChat(t *testing.T) {
 
 func TestTelegramSend(t *testing.T) {
 	c := newTestConnector(t)
-	c.sendAllow = set("tg:100, tg:-456, tg:-1000000000789, tg:42")
 	a := linkedTG(t, c)
 	a.connected.Store(true)
 	f := &fakeTGRPC{}
 	tgNet(a).api = f
 	ctx := context.Background()
 
-	if _, err := c.Send(ctx, "", "tg:200", "hi"); !errors.Is(err, errNotAllowed) {
-		t.Fatalf("outside SEND_ALLOW: %v", err)
+	c.readOnly = true
+	if _, err := c.Send(ctx, "", "tg:100", "hi"); !errors.Is(err, errReadOnly) {
+		t.Fatalf("read-only: %v", err)
 	}
+	c.readOnly = false
 	if _, err := c.Send(ctx, "", "tg:100", "hi"); !errors.Is(err, errTGUnknownPeer) {
 		t.Fatalf("unknown user: %v", err)
 	}
