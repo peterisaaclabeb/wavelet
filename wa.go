@@ -40,6 +40,7 @@ type waAccount struct {
 	linking   atomic.Bool  // a link loop is running
 	removed   atomic.Bool  // unlinked: ignore its events
 	codesLeft atomic.Int32 // pairing codes to request automatically before pausing (unused codes count against WhatsApp's limit)
+	reuploads sync.Map     // message ID → chan *events.MediaRetry: downloads waiting for the phone (see reupload)
 }
 
 // newAccountKey is the name of an account being linked by QR code (its number is known once it links).
@@ -287,6 +288,8 @@ func (a *waAccount) handle(evt any) {
 				a.log.Warnf("Giving older chats to %s: %v", e.ID.User, err)
 			}
 		}
+	case *events.MediaRetry:
+		a.reuploadAnswered(e)
 	case *events.Connected:
 		a.log.Infof("Connected")
 	case *events.LoggedOut:
@@ -408,7 +411,12 @@ func (a *waAccount) fetchMedia(ctx context.Context, m *Message, f *os.File) erro
 	if p.media == nil {
 		return errNoMedia
 	}
-	return describeDownloadError(a.client().DownloadToFile(ctx, p.media, f))
+	cl := a.client()
+	return fetchOrReupload(p.media, f,
+		func(media whatsmeow.DownloadableMessage, f *os.File) error { return cl.DownloadToFile(ctx, media, f) },
+		func(mediaKey []byte) (string, error) {
+			return a.reupload(ctx, m, mediaKey, reuploadWait, cl.SendMediaRetryReceipt)
+		})
 }
 
 // describeDownloadError says what a failed WhatsApp download means. Only 403/404/410 mean WhatsApp no longer has
@@ -418,8 +426,7 @@ func describeDownloadError(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith403), errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404),
-		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410):
+	case isMediaGone(err):
 		return mark(fmt.Errorf("download failed: WhatsApp no longer has this file (old media is deleted from its servers): %w", err), errNotFound)
 	case errors.Is(err, whatsmeow.ErrInvalidMediaHMAC), errors.Is(err, whatsmeow.ErrInvalidMediaSHA256),
 		errors.Is(err, whatsmeow.ErrInvalidMediaEncSHA256):

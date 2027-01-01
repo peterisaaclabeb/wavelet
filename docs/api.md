@@ -37,7 +37,7 @@ A failed request answers `{"error": "what went wrong"}` (the routes inherited fr
 | 400 | The request can't be done as asked: bad JSON, an unreadable phone number or time, a message with no media |
 | 401 | Missing or wrong `API_TOKEN` |
 | 403 | Sending while Wavelet is read-only (`READ_ONLY`), or a host not in `ALLOWED_HOSTS` |
-| 404 | No such account, chat, message or file (also: WhatsApp deleted an old file from its servers) |
+| 404 | No such account, chat, message or file (also: WhatsApp deleted an old file from its servers and the phone didn't upload it again) |
 | 409 | Already linked, or an ID that matches several chats or messages (say which account or chat) |
 | 415 | A `POST` or `PATCH` without `Content-Type: application/json` |
 | 500 | Something failed inside Wavelet (the database, for example): see its log |
