@@ -102,7 +102,7 @@ func newTestConnector(t *testing.T) *Connector {
 		t.Fatal(err)
 	}
 	c := &Connector{startLoop: func(func()) {}, container: container, store: st, media: media.New(t.TempDir(), ""),
-		sendAllow: set("120363000000000000@g.us"), autoDownload: map[string]bool{}}
+		autoDownload: map[string]bool{}}
 	c.addWhatsApp(container.NewDevice(), newAccountKey)
 	return c
 }
@@ -128,14 +128,16 @@ func seed(t *testing.T, c *Connector) {
 	}
 }
 
-func TestSendIsLocked(t *testing.T) {
+func TestReadOnly(t *testing.T) {
 	c := newTestConnector(t)
-	if _, err := c.Send(context.Background(), "", "201001234567", "hi"); !errors.Is(err, errNotAllowed) {
-		t.Fatalf("send to an unlisted chat: %v", err)
+	c.readOnly = true
+	if _, err := c.Send(context.Background(), "", "201001234567", "hi"); !errors.Is(err, errReadOnly) {
+		t.Fatalf("send while read-only: %v", err)
 	}
-	// An allowed chat gets past the lock, then stops because this test client isn't connected.
-	if _, err := c.Send(context.Background(), "", "120363000000000000@g.us", "hi"); err == nil || errors.Is(err, errNotAllowed) {
-		t.Fatalf("send to an allowed chat: %v", err)
+	// With sending on, any chat gets past the lock, then stops because this test client isn't connected.
+	c.readOnly = false
+	if _, err := c.Send(context.Background(), "", "201001234567", "hi"); err == nil || errors.Is(err, errReadOnly) {
+		t.Fatalf("send: %v", err)
 	}
 	if _, err := c.Send(context.Background(), "", "120363000000000000@g.us", "  "); err == nil {
 		t.Fatal("empty message accepted")
@@ -170,7 +172,7 @@ func TestHTTPAPI(t *testing.T) {
 	}
 
 	var st Status
-	if code := get("/api/status", &st); code != 200 || st.Linked || st.SendAllow != 1 {
+	if code := get("/api/status", &st); code != 200 || st.Linked || st.ReadOnly {
 		t.Fatalf("status %d %+v", code, st)
 	}
 	var chats []Chat
@@ -188,8 +190,9 @@ func TestHTTPAPI(t *testing.T) {
 		t.Fatalf("bad time accepted: %d", code)
 	}
 	var r map[string]any
+	c.readOnly = true
 	if code := post("/api/send", `{"to":"201001234567","text":"x"}`, &r); code != 403 || r["success"] != false {
-		t.Fatalf("send to unlisted chat: %d %v", code, r)
+		t.Fatalf("send while read-only: %d %v", code, r)
 	}
 	if code := post("/api/send", `{"recipient":"201001234567","message":"x"}`, &r); code != 403 {
 		t.Fatalf("old field names: %d %v", code, r)
@@ -321,12 +324,20 @@ func TestProtect(t *testing.T) {
 	}
 }
 
-func TestSendLockVariants(t *testing.T) {
-	c := newTestConnector(t)
-	c.sendAllow = set("201001234567@s.whatsapp.net")
-	for _, to := range []string{"201001234567:3@s.whatsapp.net", "00201001234567", "201001234567@lid", "201001234567@g.us"} {
-		if _, err := c.Send(context.Background(), "", to, "hi"); !errors.Is(err, errNotAllowed) {
-			t.Errorf("%s got past the lock: %v", to, err)
+// Only people and groups can be sent to, never a status, a channel or one device.
+func TestSendable(t *testing.T) {
+	for to, want := range map[string]string{
+		"201001234567": "201001234567@s.whatsapp.net", "201001234567:3@s.whatsapp.net": "201001234567@s.whatsapp.net",
+		"120363000000000000@g.us": "120363000000000000@g.us", "123456789@lid": "123456789@lid",
+		"status@broadcast": "", "123@broadcast": "", "120363000000000000@newsletter": "", "00201001234567": "", "@g.us": "",
+		"g.us@": "",
+	} {
+		_, chat, err := normalizeChat(to)
+		if err == nil {
+			chat, err = waSendable(chat)
+		}
+		if (err != nil) != (want == "") || (err == nil && chat != want) {
+			t.Errorf("%s: got %q, %v; want %q", to, chat, err, want)
 		}
 	}
 }
@@ -428,7 +439,7 @@ func TestAccountsAPI(t *testing.T) {
 		t.Fatalf("after unlink: %+v", list)
 	}
 	var st Settings
-	if code := do("GET", "/api/settings", "", &st); code != 200 || len(st.SendAllow) != 1 {
+	if code := do("GET", "/api/settings", "", &st); code != 200 || st.ReadOnly {
 		t.Fatalf("settings %d %+v", code, st)
 	}
 	var h map[string]any

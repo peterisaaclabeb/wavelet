@@ -239,7 +239,7 @@ func statusOf(err error, fallback int) int {
 		kind error
 		code int
 	}{
-		{errNoAccount, 404}, {errNotFound, 404}, {errNotAllowed, 403}, {errAmbiguous, 409}, {errConflict, 409},
+		{errNoAccount, 404}, {errNotFound, 404}, {errReadOnly, 403}, {errAmbiguous, 409}, {errConflict, 409},
 		{errOff, 501}, {errNotConnected, 503}, {errNoMedia, 400}, {errNotAudio, 400},
 	} {
 		if errors.Is(err, k.kind) {

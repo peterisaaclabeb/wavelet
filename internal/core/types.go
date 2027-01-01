@@ -89,7 +89,7 @@ type Status struct {
 	Linked     bool            `json:"linked"`    // at least one account is linked
 	Accounts   []AccountStatus `json:"accounts"`
 	Database   string          `json:"database"`
-	SendAllow  int             `json:"send_allowed_chats"`
+	ReadOnly   bool            `json:"read_only"` // sending is off
 	AutoChats  int             `json:"auto_download_chats"`
 	Version    string          `json:"version"`
 	ServerTime string          `json:"server_time"`
@@ -99,7 +99,7 @@ type Status struct {
 type Settings struct {
 	Database          string   `json:"database"`
 	DeviceName        string   `json:"device_name"`
-	SendAllow         []string `json:"send_allow"`
+	ReadOnly          bool     `json:"read_only"` // sending is off
 	AutoDownloadChats []string `json:"auto_download_chats"`
 	MediaDir          string   `json:"media_dir"`
 	TokenRequired     bool     `json:"api_token_required"`
@@ -118,8 +118,10 @@ type HistoryResult struct {
 	Requested int    `json:"requested,omitempty"` // messages asked of the phone, which arrive later (WhatsApp)
 }
 
-// SettingsChange is a change to the settings that can change while Wavelet runs. A nil list is left as it is.
+// SettingsChange is a change to the settings that can change while Wavelet runs. What is nil is left as it is.
 type SettingsChange struct {
-	SendAllow         *[]string `json:"send_allow,omitempty"`
+	ReadOnly          *bool     `json:"read_only,omitempty"`
 	AutoDownloadChats *[]string `json:"auto_download_chats,omitempty"`
+	// The list of chats to send to, which read_only replaced: refused, so nobody believes it still limits sending.
+	OldSendAllow any `json:"send_allow,omitempty"`
 }

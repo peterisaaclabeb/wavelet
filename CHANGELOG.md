@@ -5,6 +5,13 @@ What changed in each release. Versions follow [Semantic Versioning](https://semv
 
 ## Unreleased
 
+- **Changed: Wavelet can now send to any chat by default.** `SEND_ALLOW`, the list of chats it could send to, is gone.
+  `READ_ONLY=true` turns sending off completely.
+  - **Upgrading:** if your settings still have `SEND_ALLOW` (even empty), or you changed that list over the API, Wavelet
+    starts read-only until you set `READ_ONLY=false` or `READ_ONLY=true`. If neither is the case, sending is now on: set
+    `READ_ONLY=true` first if you don't want that.
+  - API: `read_only` replaces `send_allow` in `/api/settings`, and `send_allowed_chats` in `/api/status`.
+- Sending to a WhatsApp status, broadcast list or channel is refused: only people and groups.
 - Windows, installed without Docker: Wavelet never started if the data folder's path has a space (such as a user name
   with one), upgrading left the old version running, and it didn't start again after a crash.
 

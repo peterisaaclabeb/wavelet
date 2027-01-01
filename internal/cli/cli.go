@@ -241,7 +241,11 @@ func (cl client) getStatus() (core.Status, error) {
 
 func printStatus(s core.Status) {
 	fmt.Printf("wavelet %s, database %s\n", s.Version, s.Database)
-	fmt.Printf("sending allowed to %d chat(s); auto-download in %d chat(s)\n\n", s.SendAllow, s.AutoChats)
+	sending := "sending is on"
+	if s.ReadOnly {
+		sending = "read-only (sending is off)"
+	}
+	fmt.Printf("%s; auto-download in %d chat(s)\n\n", sending, s.AutoChats)
 	printAccounts(s.Accounts)
 }
 

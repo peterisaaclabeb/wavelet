@@ -14,7 +14,7 @@ import (
 // chatRoutes are the routes for one chat or message, and the settings that can change while running.
 func chatRoutes(mux *http.ServeMux, c *Connector) {
 	// ----- settings -----
-	// Body: {"send_allow": [...], "auto_download_chats": [...]} (either or both): replaces those lists until reset.
+	// Body: {"read_only": true, "auto_download_chats": [...]} (either or both): replaces those settings until reset.
 	mux.HandleFunc("PATCH /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		var ch SettingsChange
 		if !readJSON(w, r, &ch) {

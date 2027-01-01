@@ -38,7 +38,7 @@ func connectorOn(t *testing.T, st *Store) *Connector {
 		t.Fatal(err)
 	}
 	return &Connector{base: context.Background(), startLoop: func(func()) {}, store: st, log: waLog.Noop, media: media.New(t.TempDir(), ""),
-		sendAllow: set("447700900222@s.whatsapp.net,tg:500"), autoDownload: map[string]bool{}}
+		autoDownload: map[string]bool{}}
 }
 
 // apiFixture is a Connector with a fake WhatsApp and a fake Telegram account and a few messages.
@@ -125,7 +125,7 @@ func TestAPIRoutes(t *testing.T) {
 		}{
 			{"GET", "/api/health", "", 200, []string{`"ok":true`}, -1},
 			{"GET", "/api/status", "", 200, []string{`"account":"447700900111"`, `"account":"tg:447700900333"`, `"linked":true`}, -1},
-			{"GET", "/api/settings", "", 200, []string{`"send_allow"`}, -1},
+			{"GET", "/api/settings", "", 200, []string{`"read_only":false`}, -1},
 			{"GET", "/api/accounts", "", 200, []string{`447700900111`, `tg:447700900333`}, 2},
 			{"GET", "/api/accounts/+44%207700%20900111", "", 200, []string{`"account":"447700900111"`}, -1},
 			{"GET", "/api/accounts/447700900999", "", 404, []string{`"error":"no such account`}, -1},
@@ -151,7 +151,7 @@ func TestAPIRoutes(t *testing.T) {
 			{"POST", "/api/send", `{"to":"call me","text":"x"}`, 400, []string{`not a phone number`}, -1},
 			{"POST", "/api/send", `{"recipient":"447700900222","message":"old names"}`, 200, []string{`"success":true`}, -1},
 			{"POST", "/api/send", `{"to":"tg:500","text":"hi"}`, 200, []string{`"account":"tg:447700900333"`}, -1},
-			{"POST", "/api/send", `{"to":"447700900444","text":"hi"}`, 403, []string{`"success":false`}, -1},
+			{"POST", "/api/send", `{"to":"status@broadcast","text":"hi"}`, 400, []string{`"success":false`, `only to people and groups`}, -1},
 			{"POST", "/api/send", `{"to":"447700900222","text":"  "}`, 400, []string{`empty message`}, -1},
 
 			// one chat, one message
@@ -171,11 +171,14 @@ func TestAPIRoutes(t *testing.T) {
 			{"GET", "/api/chats/447700900999@s.whatsapp.net/export", "", 404, []string{`not found`}, -1},
 			{"POST", "/api/chats/447700900222@s.whatsapp.net/history", `{"count":20}`, 202, []string{`"requested":20`, `"account":"447700900111"`}, -1},
 			// settings that change while running
-			{"PATCH", "/api/settings", `{"send_allow":["+44 7700 900333","tg:-456"]}`, 200, []string{`"447700900333@s.whatsapp.net"`, `"tg:-456"`, `"changed_over_api":["send_allow"]`}, -1},
-			{"POST", "/api/send", `{"to":"447700900222","text":"no longer allowed"}`, 403, []string{`SEND_ALLOW`}, -1},
+			{"PATCH", "/api/settings", `{"read_only":true,"auto_download_chats":["+44 7700 900333","tg:-456"]}`, 200,
+				[]string{`"read_only":true`, `"447700900333@s.whatsapp.net"`, `"tg:-456"`, `"changed_over_api":["auto_download_chats","read_only"]`}, -1},
+			{"POST", "/api/send", `{"to":"447700900222","text":"not now"}`, 403, []string{`READ_ONLY`}, -1},
+			{"GET", "/api/status", "", 200, []string{`"read_only":true`}, -1},
+			{"PATCH", "/api/settings", `{"send_allow":["tg:500"],"auto_download_chats":[]}`, 400, []string{`send_allow is gone`}, -1},
 			{"PATCH", "/api/settings", `{}`, 400, []string{`nothing to change`}, -1},
-			{"PATCH", "/api/settings", `{"send_allow":["call me"]}`, 400, []string{`not a phone number`}, -1},
-			{"POST", "/api/settings/reset", `{}`, 200, []string{`"447700900222@s.whatsapp.net"`}, -1},
+			{"PATCH", "/api/settings", `{"auto_download_chats":["call me"]}`, 400, []string{`not a phone number`}, -1},
+			{"POST", "/api/settings/reset", `{}`, 200, []string{`"read_only":false`, `"auto_download_chats":[]`}, -1},
 			{"POST", "/api/accounts/447700900111/relink", `{}`, 200, []string{`"ok":true`}, -1},
 			{"POST", "/api/relink", `{"account":"447700900111"}`, 200, []string{`"ok":true`}, -1},
 			{"POST", "/api/accounts/447700900111/code", `{"code":"12345"}`, 400, []string{`is a WhatsApp account`}, -1},
@@ -259,7 +262,6 @@ func TestMCPTools(t *testing.T) {
 			{"fetch_older_messages", map[string]any{"chat": "447700900222@s.whatsapp.net", "count": 10}, false, []string{`"requested":10`}},
 			{"fetch_older_messages", map[string]any{"chat": "447700900999@s.whatsapp.net"}, true, []string{`not found`}},
 			{"send_message", map[string]any{"to": "447700900222", "text": "from mcp"}, false, []string{`"id":"SENT1"`}},
-			{"send_message", map[string]any{"to": "447700900444", "text": "x"}, true, []string{`not allowed`}},
 		} {
 			got, isErr := call(tc.tool, tc.args)
 			if isErr != tc.isError {
@@ -271,6 +273,13 @@ func TestMCPTools(t *testing.T) {
 					t.Errorf("%s %v: lacks %s: %s", tc.tool, tc.args, w, got)
 				}
 			}
+		}
+		c.readOnly = true
+		if got, isErr := call("send_message", map[string]any{"to": "447700900222", "text": "x"}); !isErr || !strings.Contains(got, "read-only") {
+			t.Errorf("send while read-only: error %v: %s", isErr, got)
+		}
+		if got, _ := call("status", nil); !strings.Contains(got, `"read_only":true`) {
+			t.Errorf("status while read-only: %s", got)
 		}
 		if len(f.wa.sent) != 1 || f.wa.sent[0] != "447700900222@s.whatsapp.net: from mcp" {
 			t.Errorf("sends: %q", f.wa.sent)
