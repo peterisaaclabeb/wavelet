@@ -63,8 +63,8 @@ Without questions:
 ./install.sh --mode docker-sqlite --yes
 ```
 
-Other options: `--data-dir`, `--port`, `--database-url`, `--token` (an API token), `--telegram-api-id` and
-`--telegram-api-hash` (set up Telegram too), and `--dry-run` (shows what it would do). To uninstall:
+Other options: `--data-dir`, `--port`, `--database-url`, `--token` / `--no-token` ([API token](#api-token) on or off),
+`--telegram-api-id` and `--telegram-api-hash` (set up Telegram too), and `--dry-run` (shows what it would do). To uninstall:
 
 ```sh
 ./install.sh --mode uninstall
@@ -84,8 +84,8 @@ Without questions:
 powershell -ExecutionPolicy Bypass -File install.ps1 -Mode docker-sqlite -Yes
 ```
 
-Other options: `-DataDir`, `-Port`, `-DatabaseUrl`, `-Token` (an API token), `-TelegramApiId` and `-TelegramApiHash`
-(set up Telegram too), and `-DryRun` (shows what it would do).
+Other options: `-DataDir`, `-Port`, `-DatabaseUrl`, `-Token` / `-NoToken` ([API token](#api-token) on or off),
+`-TelegramApiId` and `-TelegramApiHash` (set up Telegram too), and `-DryRun` (shows what it would do).
 To uninstall:
 
 ```powershell
@@ -185,7 +185,7 @@ through the API (below).
 | `READ_ONLY` | `true` = it never sends anything, from any account. `false` = it can send to any chat | `false` ([upgrading](#updating-backups-uninstalling) from 0.1.1 or older: see there) |
 | `AUTO_DOWNLOAD_CHATS` | Chats whose media is downloaded on arrival (in any account), comma-separated: WhatsApp JIDs and Telegram `tg:` IDs | none |
 | `HOST_MEDIA_DIR` | The media folder as your computer sees it, so returned paths open on the host | container paths |
-| `API_TOKEN` | When set, every request needs `Authorization: Bearer <token>` (the CLI sends it itself) | none |
+| `API_TOKEN` | Optional. When set, every request needs `Authorization: Bearer <token>` (see [API token](#api-token)) | none (off) |
 | `ALLOWED_HOSTS` | Extra host names allowed in requests, comma-separated (for a reverse proxy) | none |
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | Your own Telegram API ID and hash (see [Telegram](#telegram-beta)). Both empty = Telegram is off | none |
 | `TELEGRAM_CHANNELS` | Also keep posts from broadcast channels you follow (groups are always kept) | `false` |
@@ -237,6 +237,8 @@ The MCP endpoint is `http://127.0.0.1:8780/mcp` (Streamable HTTP).
 ```sh
 claude mcp add --transport http wavelet http://127.0.0.1:8780/mcp -s user
 ```
+
+With an [API token](#api-token), add `--header "Authorization: Bearer <token>"` at the end.
 
 **Claude Desktop and other clients:** add an HTTP (Streamable HTTP) MCP server with that URL.
 
@@ -425,14 +427,30 @@ Transcripts can contain mistakes, and are data like messages: an assistant must 
 - **Local only by default.** The port is published on `127.0.0.1`, so other machines can't reach it.
 - **Browser attacks are blocked.** Web pages you visit could otherwise send requests to `127.0.0.1`. Wavelet refuses
   cross-origin browser requests, requires a local `Host` (stops DNS rebinding) and only accepts JSON `POST`s.
-- **Optional token.** Set `API_TOKEN` to require `Authorization: Bearer <token>` on every request, including MCP.
-  Use it whenever anything other than you and your own tools can reach the port.
+- **Optional token**, off by default: any program on your computer can use Wavelet, including to send as you. Turn on
+  an [API token](#api-token) to allow only the apps you give it to. Always do so if other machines can reach the port.
 - **Remote access:** put it behind a reverse proxy with TLS and authentication, set `API_TOKEN`, and add the
   proxy's host name to `ALLOWED_HOSTS`. Never publish the port directly.
 - **Sending** is on, to any chat: an assistant connected to Wavelet can message anyone as you. `READ_ONLY=true` turns
   it off, and an assistant can't turn it back on over MCP.
 - **Logs** show message kinds and chats, not text (except at `LOG_LEVEL=DEBUG`).
 - **The database holds your WhatsApp device keys** and your messages: protect it and its backups like a password.
+
+### API token
+
+A password for Wavelet itself. It is off unless you turn it on, and you can change your mind at any time:
+
+| | Linux, macOS | Windows | By hand, in `wavelet.env` |
+|---|---|---|---|
+| **On** | `./install.sh --token` | `install.ps1 -Token` | `API_TOKEN=` and a long random text |
+| **Off** | `./install.sh --no-token` | `install.ps1 -NoToken` | `API_TOKEN=` (empty) |
+
+The installer also asks when no token is set (the default is no), and keeps your other settings. After a change by
+hand, restart Wavelet: `docker compose up -d`, or the installer for a native install.
+
+When it is on, each app must send `Authorization: Bearer <token>`: give it to every app you already connected, or they
+stop working. The `wavelet` command reads it from `wavelet.env` by itself. To see the token again, run the installer with
+`--token` (`-Token`) or look in `wavelet.env`. After turning it off, apps that still send it keep working.
 
 ## How it works
 
