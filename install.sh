@@ -13,13 +13,14 @@
 #   native           No Docker: built from source with Go, runs as a user service (systemd or launchd)
 #   uninstall        Stops and removes the service (data is kept unless --purge)
 #
-# Options: --data-dir DIR  --port N  --database-url URL  --token (require an API token)  --yes  --dry-run  --purge
+# Options: --data-dir DIR  --port N  --database-url URL  --yes  --dry-run  --purge
+#          --token (apps must send an API token; one is generated)  --no-token (they don't: the default)
 #          --telegram-api-id ID --telegram-api-hash HASH (set up Telegram too; from my.telegram.org)
 #          --transcribe (Docker: transcribe voice notes on this machine with whisper.cpp)
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MODE="" DATA_DIR="" PORT="" DATABASE_URL_IN="" TOKEN=0 YES=0 DRY=0 PURGE=0 TG_ID="" TG_HASH="" TRANSCRIBE=0
+MODE="" DATA_DIR="" PORT="" DATABASE_URL_IN="" TOKEN="" YES=0 DRY=0 PURGE=0 TG_ID="" TG_HASH="" TRANSCRIBE=0
 SERVICE=wavelet
 OS="$(uname -s)"
 
@@ -29,14 +30,15 @@ while [ $# -gt 0 ]; do
     --data-dir) DATA_DIR="$2"; shift ;;
     --port) PORT="$2"; shift ;;
     --database-url) DATABASE_URL_IN="$2"; shift ;;
-    --token) TOKEN=1 ;;
+    --token) [ "$TOKEN" != 0 ] || { echo "use --token or --no-token, not both" >&2; exit 2; }; TOKEN=1 ;;
+    --no-token) [ "$TOKEN" != 1 ] || { echo "use --token or --no-token, not both" >&2; exit 2; }; TOKEN=0 ;;
     --yes|-y) YES=1 ;;
     --dry-run) DRY=1 ;;
     --purge) PURGE=1 ;;
     --telegram-api-id) TG_ID="$2"; shift ;;
     --telegram-api-hash) TG_HASH="$2"; shift ;;
     --transcribe) TRANSCRIBE=1 ;;
-    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -214,6 +216,12 @@ if [ "$DOCKER" = 1 ] && [ "$MODE" != uninstall ]; then
   fi
 fi
 
+# ---------- API token (off unless asked for) ----------
+
+if [ -z "$TOKEN" ] && [ -z "$API_TOKEN" ] && [ "$YES" = 0 ] && confirm "Require an API token? (only apps you give it to can use Wavelet; without it, any program on this computer can)" n; then
+  TOKEN=1
+fi
+
 # ---------- checks ----------
 
 PROBLEMS=()
@@ -335,7 +343,10 @@ if [ "$DOCKER" = 1 ] && [ "$TRANSCRIBE" = 1 ] && [ -z "$(env_get "$ENV_FILE" TRA
 fi
 if [ "$TOKEN" = 1 ] && [ -z "$API_TOKEN" ]; then
   API_TOKEN="$(head -c 24 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')"
-  set_setting API_TOKEN "$API_TOKEN"
+  step "set API_TOKEN in $ENV_FILE" env_set "$ENV_FILE" API_TOKEN "$API_TOKEN"
+elif [ "$TOKEN" = 0 ] && [ -n "$API_TOKEN" ]; then
+  API_TOKEN=""
+  step "remove API_TOKEN from $ENV_FILE" env_set "$ENV_FILE" API_TOKEN ""
 fi
 
 # ---------- install ----------
@@ -417,7 +428,9 @@ if [ -z "$ok" ]; then
   fail "Wavelet didn't answer on port $PORT. See: $LOG"
 fi
 say ""; say "${G}Wavelet is running on http://127.0.0.1:$PORT${N} ($ok)"
-[ "$TOKEN" = 1 ] && say "${Y}API token (also in $ENV_FILE): $API_TOKEN${N}"
+if [ "$TOKEN" = 1 ]; then say "${Y}API token (also in $ENV_FILE): $API_TOKEN${N}"
+elif [ -n "$API_TOKEN" ]; then say "API token: required (it is in $ENV_FILE; --no-token turns it off)"
+else say "API token: not required (--token turns it on)"; fi
 
 if [ "$DOCKER" = 1 ]; then CLI="docker compose exec wavelet wavelet"; else CLI="$BIN --config $ENV_FILE"; fi
 say ""
@@ -427,7 +440,10 @@ say "  $CLI link <number>     link a WhatsApp number"
 [ -n "$TG_ID" ] && say "  $CLI link --telegram   link a Telegram account (QR code, or add a number for a login code)"
 say "  $CLI unlink <number>   remove one"
 say "  or the HTTP API: http://127.0.0.1:$PORT/api/accounts (see README)"
-say "Claude Code: claude mcp add --transport http wavelet http://127.0.0.1:$PORT/mcp -s user"
+header=""
+if [ "$TOKEN" = 1 ]; then header=" --header \"Authorization: Bearer $API_TOKEN\""
+elif [ -n "$API_TOKEN" ]; then header=' --header "Authorization: Bearer <API token>"'; fi
+say "Claude Code: claude mcp add --transport http wavelet http://127.0.0.1:$PORT/mcp -s user$header"
 
 if [ "$YES" = 0 ] && confirm "Link a WhatsApp number now?" y; then
   if [ "$DOCKER" = 1 ]; then (cd "$REPO" && docker compose exec wavelet wavelet link); else "$BIN" --config "$ENV_FILE" link; fi

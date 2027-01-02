@@ -27,7 +27,8 @@ param(
     [string]$DataDir = '',
     [int]$Port = 0,
     [string]$DatabaseUrl = '',
-    [switch]$Token,   # require an API token (one is generated)
+    [switch]$Token,   # apps must send an API token (one is generated)
+    [switch]$NoToken, # they don't (the default): turns a token off again
     [switch]$Yes,     # don't ask: use the defaults
     [switch]$DryRun,  # show what would be done
     [switch]$Purge,   # with uninstall: also delete the data folder
@@ -44,6 +45,7 @@ $TaskName = 'Wavelet'
 
 function Say($text, $color = 'Gray') { Write-Host $text -ForegroundColor $color }
 function Fail($text) { Write-Host "error: $text" -ForegroundColor Red; exit 1 }
+if ($Token -and $NoToken) { Fail 'use -Token or -NoToken, not both' }
 
 function Ask($question, $default) {
     if ($Yes) { return $default }
@@ -262,6 +264,14 @@ if ($docker -and $Mode -ne 'uninstall') {
     if (-not $transcribe -and -not $Yes -and (Confirm-Step 'Transcribe voice notes on this machine? (downloads a ~550 MB speech model; about 30 s of CPU per voice note)' $false)) { $transcribe = $true }
 }
 
+# ---------- API token (off unless asked for) ----------
+
+$useToken = [bool]$Token
+if (-not $Token -and -not $NoToken -and -not $apiToken -and -not $Yes -and
+    (Confirm-Step 'Require an API token? (only apps you give it to can use Wavelet; without it, any program on this computer can)' $false)) {
+    $useToken = $true
+}
+
 # ---------- checks ----------
 
 $problems = New-Object System.Collections.ArrayList
@@ -391,7 +401,8 @@ if ($docker) {
 if ($telegram -and $settings['TELEGRAM_API_ID'] -ne $TelegramApiId) { $newSettings['TELEGRAM_API_ID'] = $TelegramApiId }
 if ($telegram -and $settings['TELEGRAM_API_HASH'] -ne $TelegramApiHash) { $newSettings['TELEGRAM_API_HASH'] = $TelegramApiHash }
 if ($docker -and $transcribe -and -not $settings['TRANSCRIBE_URL']) { $newSettings['TRANSCRIBE_URL'] = 'http://whisper:8080/inference' }
-if ($Token -and -not $apiToken) { $apiToken = New-Token; $newSettings['API_TOKEN'] = $apiToken }
+if ($useToken -and -not $apiToken) { $apiToken = New-Token; $newSettings['API_TOKEN'] = $apiToken }
+if ($NoToken -and $apiToken) { $apiToken = ''; $newSettings['API_TOKEN'] = '' }
 if ($newSettings.Count -gt 0) { Invoke-Step "update settings in $envPath" { Set-EnvValues $envPath $newSettings } }
 
 # ---------- install ----------
@@ -454,7 +465,9 @@ if (-not $health) {
 }
 Say ''
 Say "Wavelet $($health.version) is running on http://127.0.0.1:$Port" 'Green'
-if ($apiToken -and $Token) { Say "API token (also in $envPath): $apiToken" 'Yellow' }
+if ($useToken) { Say "API token (also in $envPath): $apiToken" 'Yellow' }
+elseif ($apiToken) { Say "API token: required (it is in $envPath; -NoToken turns it off)" }
+else { Say 'API token: not required (-Token turns it on)' }
 
 if ($docker) {
     $cli = 'docker compose exec wavelet wavelet'
@@ -468,7 +481,9 @@ Say "  $cli link <number>   link a WhatsApp number"
 if ($telegram) { Say "  $cli link --telegram link a Telegram account (QR code, or add a number for a login code)" }
 Say "  $cli unlink <number> remove one"
 Say "  or the HTTP API: http://127.0.0.1:$Port/api/accounts (see README)"
-Say "Claude Code: claude mcp add --transport http wavelet http://127.0.0.1:$Port/mcp -s user"
+$header = ''
+if ($useToken) { $header = " --header `"Authorization: Bearer $apiToken`"" } elseif ($apiToken) { $header = ' --header "Authorization: Bearer <API token>"' }
+Say "Claude Code: claude mcp add --transport http wavelet http://127.0.0.1:$Port/mcp -s user$header"
 
 if (-not $Yes -and (Confirm-Step 'Link a WhatsApp number now?' $true)) {
     if ($docker) {

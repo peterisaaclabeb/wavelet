@@ -3,6 +3,12 @@
 What changed in each release. Versions follow [Semantic Versioning](https://semver.org); until 1.0, a minor version
 (0.x) may change settings or the API, and says so here.
 
+## Unreleased
+
+- The API token stays off by default, and is now easy to turn on or off: the installers ask (the default is no), and
+  `--no-token` (`-NoToken` on Windows) turns it off again, as `--token` (`-Token`) turns it on. They also show the
+  Claude Code command with the token in it.
+
 ## 0.2.0
 
 - **Changed: Wavelet can now send to any chat by default.** `SEND_ALLOW`, the list of chats it could send to, is gone.

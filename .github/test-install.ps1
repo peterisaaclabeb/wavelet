@@ -60,6 +60,23 @@ Expect ((Processes).Count -eq 1) "one Wavelet is running ($((Processes).Count))"
 $settings = Get-Content "$data\wavelet.env"
 Expect (($settings -contains "API_TOKEN=$token") -and ($settings -contains 'AUTO_DOWNLOAD_CHATS=447700900123@s.whatsapp.net')) 'an upgrade keeps the settings'
 
+# Opting out of the token, then in again
+$out = Run ($native + '-Token' + '-NoToken')
+Expect ($code -eq 1) 'refuses -Token with -NoToken'
+$out = Run ($native + '-NoToken')
+$sent = $headers; $headers = @{}
+Expect ($code -eq 0 -and (Health) -and -not ((Get-Content "$data\wavelet.env") -match '^API_TOKEN=.')) '-NoToken turns the token off'
+$headers = $sent
+Expect (Health) 'apps that still send the old token keep working'
+$headers = @{}
+$out = Run $native
+Expect ($code -eq 0 -and (Health) -and "$out" -match 'API token: not required') 'no token unless asked for'
+$out = Run ($native + '-Token')
+$token = ("$((Get-Content "$data\wavelet.env") -match '^API_TOKEN=.')" -replace '^API_TOKEN=', '')
+Expect ($code -eq 0 -and $token -and -not (Health)) '-Token turns it on again'
+$headers = @{ Authorization = "Bearer $token" }
+Expect (Health) 'answers with the new token'
+
 # Crash
 Processes | Stop-Process -Force
 for ($i = 0; $i -lt 50 -and -not (Health); $i++) { Start-Sleep 1 }
