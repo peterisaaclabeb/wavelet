@@ -13,6 +13,7 @@ services:
     env_file: ${WAVELET_DATA_DIR:-./data}/wavelet.env
     environment:
       TZ: ${TZ:-UTC}
+      WAVELET_PORT: ${WAVELET_PORT:-8780} # so `wavelet login` shows an address that works on this computer
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

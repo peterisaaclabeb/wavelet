@@ -172,12 +172,12 @@ func serve(ctx context.Context, cfg config.Config, log waLog.Logger, stdio mcp.T
 		go conn.addWhatsApp(d, "").connect()
 	}
 	if len(devices) == 0 {
-		// Nothing linked yet: show a QR code in the logs. Pairing codes start with `wavelet link`.
+		// Nothing linked yet: show a QR code in the logs. Pairing codes start with `wavelet login`.
 		go conn.addWhatsApp(container.NewDevice(), newAccountKey).linkLoop(false)
 	}
 	log.Infof("Linked accounts: %d WhatsApp, %d Telegram", len(devices), tgLinked)
 	if conn.tgAPIID != 0 {
-		log.Infof("Telegram is on (link an account: wavelet link --telegram)")
+		log.Infof("Telegram is on (link an account: wavelet login --telegram)")
 	}
 	if conn.transcriber != nil {
 		when := "new voice notes as they arrive, and others on request"

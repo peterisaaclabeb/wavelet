@@ -423,15 +423,27 @@ if [ "$DOCKER" = 1 ]; then CLI="docker compose exec wavelet wavelet"; else CLI="
 say ""
 say "Manage it with:"
 say "  $CLI status            accounts and their state"
-say "  $CLI link <number>     link a WhatsApp number"
-[ -n "$TG_ID" ] && say "  $CLI link --telegram   link a Telegram account (QR code, or add a number for a login code)"
+say "  $CLI login             link a WhatsApp or Telegram account (opens a page with a QR code or a text code)"
 say "  $CLI unlink <number>   remove one"
 say "  or the HTTP API: http://127.0.0.1:$PORT/api/accounts (see README)"
 say "Claude Code: claude mcp add --transport http wavelet http://127.0.0.1:$PORT/mcp -s user"
 
+# login_page NETWORK: links an account on Wavelet's login page. A container can't open the browser, so do it here;
+# with an API token only the address the command prints works.
+login_page() {
+  if [ "$DOCKER" = 1 ]; then
+    if [ -z "$API_TOKEN" ] && [ -z "${SSH_CONNECTION:-}" ]; then
+      if [ "$OS" = Darwin ]; then open "http://127.0.0.1:$PORT/login#network=$1" || true
+      elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null; then
+        xdg-open "http://127.0.0.1:$PORT/login#network=$1" >/dev/null 2>&1 || true
+      fi
+    fi
+    (cd "$REPO" && docker compose exec wavelet wavelet login "--$1")
+  else "$BIN" --config "$ENV_FILE" login "--$1"; fi
+}
 if [ "$YES" = 0 ] && confirm "Link a WhatsApp number now?" y; then
-  if [ "$DOCKER" = 1 ]; then (cd "$REPO" && docker compose exec wavelet wavelet link); else "$BIN" --config "$ENV_FILE" link; fi
+  login_page whatsapp
 fi
 if [ "$YES" = 0 ] && [ -n "$TG_ID" ] && confirm "Link a Telegram account now?" y; then
-  if [ "$DOCKER" = 1 ]; then (cd "$REPO" && docker compose exec wavelet wavelet link --telegram); else "$BIN" --config "$ENV_FILE" link --telegram; fi
+  login_page telegram
 fi

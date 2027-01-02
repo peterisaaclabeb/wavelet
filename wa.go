@@ -467,6 +467,13 @@ func (c *Connector) Link(phone string) (Account, error) {
 	if phone != "" && !phoneRe.MatchString(phone) {
 		return nil, fmt.Errorf("%q isn't a phone number: use the country code and number, digits only (e.g. 447700900123)", phone)
 	}
+	return c.link(phone)
+}
+
+// LinkQR starts linking a WhatsApp number by QR code, whatever PAIR_PHONE says.
+func (c *Connector) LinkQR() (Account, error) { return c.link("") }
+
+func (c *Connector) link(phone string) (Account, error) {
 	key := first(phone, newAccountKey)
 	var a *waAccount
 	for _, x := range c.Accounts() {
@@ -734,6 +741,9 @@ func (a *waAccount) linkLoop(fresh bool) {
 					break wait
 				}
 				if item.Event == "code" {
+					a.mu.Lock()
+					a.lastQR = item.Code // each code works for only 20 to 60 seconds
+					a.mu.Unlock()
 					if a.phone() == "" {
 						a.log.Infof("Not linked yet. Scan this QR in WhatsApp > Linked devices > Link a device:")
 						qrterminal.GenerateHalfBlock(item.Code, qrterminal.L, os.Stdout)

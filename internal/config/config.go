@@ -17,6 +17,7 @@ type Config struct {
 	DatabaseURL  string
 	LogLevel     string // DEBUG, INFO or WARN
 	Listen       string // address the server listens on
+	HostPort     string // the port Docker publishes it on, when that differs (WAVELET_PORT; "" = Listen's)
 	DeviceName   string // the name shown under Linked devices / Devices
 	APIToken     string // required as a Bearer token when set
 	AllowedHosts []string
@@ -94,6 +95,7 @@ func Load(args []string, lookup func(string) (string, bool), home string) (cfg C
 		DatabaseURL:  get("DATABASE_URL"),
 		LogLevel:     or("LOG_LEVEL", "INFO"),
 		Listen:       or("LISTEN", ":8780"),
+		HostPort:     get("WAVELET_PORT"),
 		DeviceName:   or("DEVICE_NAME", "Wavelet"),
 		APIToken:     get("API_TOKEN"),
 		AllowedHosts: List(get("ALLOWED_HOSTS")),

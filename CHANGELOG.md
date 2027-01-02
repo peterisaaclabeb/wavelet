@@ -3,6 +3,17 @@
 What changed in each release. Versions follow [Semantic Versioning](https://semver.org); until 1.0, a minor version
 (0.x) may change settings or the API, and says so here.
 
+## Unreleased
+
+- **New: `wavelet login`**, an easier way to link an account. It opens a page on your own computer
+  (`http://127.0.0.1:8780/login`) where you choose WhatsApp or Telegram, and a QR code or a text code. `--qr`, `--code`
+  and `--telegram` skip the choices; `--terminal` does it without the page. In Docker it shows the page's address to open.
+  - `wavelet link` is now the same command, so it opens the page too. Scripts that answer its questions work as before.
+  - With `API_TOKEN` set, open the page with `wavelet login`: its address holds a key that only links accounts, for 15
+    minutes.
+  - API: `GET /api/accounts/{account}/qr`, `POST /api/accounts/{account}/cancel`, and `method` in `POST /api/accounts`.
+- WhatsApp: the QR code in the API (`qr`) stopped working after a minute, because it wasn't renewed.
+
 ## 0.2.0
 
 - **Changed: Wavelet can now send to any chat by default.** `SEND_ALLOW`, the list of chats it could send to, is gone.

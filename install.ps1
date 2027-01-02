@@ -464,25 +464,21 @@ if ($docker) {
 Say ''
 Say 'Manage it with:'
 Say "  $cli status          accounts and their state"
-Say "  $cli link <number>   link a WhatsApp number"
-if ($telegram) { Say "  $cli link --telegram link a Telegram account (QR code, or add a number for a login code)" }
+Say "  $cli login           link a WhatsApp or Telegram account (opens a page with a QR code or a text code)"
 Say "  $cli unlink <number> remove one"
 Say "  or the HTTP API: http://127.0.0.1:$Port/api/accounts (see README)"
 Say "Claude Code: claude mcp add --transport http wavelet http://127.0.0.1:$Port/mcp -s user"
 
-if (-not $Yes -and (Confirm-Step 'Link a WhatsApp number now?' $true)) {
+# Links an account on Wavelet's login page. A container can't open the browser, so do it here; with an API token only
+# the address the command prints works.
+function Open-Login($network) {
     if ($docker) {
+        if (-not $apiToken) { try { Start-Process "http://127.0.0.1:$Port/login#network=$network" } catch { } }
         Push-Location $Repo
-        try { Invoke-Native { docker compose exec wavelet wavelet link } } finally { Pop-Location }
+        try { Invoke-Native { docker compose exec wavelet wavelet login "--$network" } } finally { Pop-Location }
     } else {
-        & $exe --config $envPath link
+        & $exe --config $envPath login "--$network"
     }
 }
-if (-not $Yes -and $telegram -and (Confirm-Step 'Link a Telegram account now?' $true)) {
-    if ($docker) {
-        Push-Location $Repo
-        try { Invoke-Native { docker compose exec wavelet wavelet link --telegram } } finally { Pop-Location }
-    } else {
-        & $exe --config $envPath link --telegram
-    }
-}
+if (-not $Yes -and (Confirm-Step 'Link a WhatsApp number now?' $true)) { Open-Login 'whatsapp' }
+if (-not $Yes -and $telegram -and (Confirm-Step 'Link a Telegram account now?' $true)) { Open-Login 'telegram' }
