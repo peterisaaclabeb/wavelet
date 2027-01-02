@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"wavelet/internal/core"
 )
 
 // The HTTP API: /api/… routes, its guard against web pages, and JSON in and out. /mcp is in mcp.go.
@@ -29,7 +30,11 @@ func protect(h http.Handler, allowedHosts []string, token string) http.Handler {
 			writeJSON(w, 403, map[string]string{"error": "host not allowed (set ALLOWED_HOSTS)"})
 			return
 		}
-		if token != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
+		if isLoginPage(r) {
+			h.ServeHTTP(w, r)
+			return
+		}
+		if token != "" && !loginKeyOK(r, token) && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
 			writeJSON(w, 401, map[string]string{"error": "missing or wrong API token"})
 			return
 		}
@@ -40,6 +45,12 @@ func protect(h http.Handler, allowedHosts []string, token string) http.Handler {
 		}
 		h.ServeHTTP(w, r)
 	}))
+}
+
+// loginKeyOK tells whether r comes from a login page opened by `wavelet login`, and asks only for what that page may do.
+func loginKeyOK(r *http.Request, token string) bool {
+	key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return ok && core.LoginKeyAllows(r.Method, r.URL.Path) && core.ValidLoginKey(token, key, time.Now())
 }
 
 func routes(c *Connector) http.Handler {
@@ -68,10 +79,12 @@ func routes(c *Connector) http.Handler {
 	})
 	// Link a new account. Body: {"phone": "447700900123"} (optional; without it a QR code is shown in the logs).
 	// {"network": "telegram"} logs in to Telegram: by QR code, or with a login code when a phone is given.
+	// {"method": "qr"} always means a QR code, even when PAIR_PHONE is set; {"method": "code"} needs a phone.
 	link := func(w http.ResponseWriter, r *http.Request) {
 		var b struct {
 			Phone   string `json:"phone"`
 			Network string `json:"network"`
+			Method  string `json:"method"`
 		}
 		if !readJSON(w, r, &b) {
 			return
@@ -79,8 +92,16 @@ func routes(c *Connector) http.Handler {
 		var a Account
 		var err error
 		switch {
+		case b.Method != "" && b.Method != "qr" && b.Method != "code":
+			err = fmt.Errorf("unknown method %q (qr or code)", b.Method)
+		case b.Method == "qr" && b.Phone != "":
+			err = errors.New("a QR code needs no phone number: leave out one of them")
+		case b.Method == "code" && accountName(b.Phone) == "":
+			err = errors.New("give the phone number to get a code for, with its country code")
 		case b.Network == netTelegram || (b.Network == "" && networkOf(accountName(b.Phone)) == netTelegram):
 			a, err = c.LinkTelegram(b.Phone)
+		case b.Method == "qr" && (b.Network == "" || b.Network == netWhatsApp):
+			a, err = c.LinkQR()
 		case b.Network == "" || b.Network == netWhatsApp:
 			a, err = c.Link(b.Phone)
 		default:
@@ -228,6 +249,7 @@ func routes(c *Connector) http.Handler {
 		writeJSON(w, 200, map[string]any{"success": true, "id": m.ID, "account": m.Account})
 	})
 	chatRoutes(mux, c)
+	loginRoutes(mux, c)
 	mux.Handle("/mcp", mcpHandler(c))
 	return mux
 }

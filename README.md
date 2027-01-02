@@ -104,7 +104,7 @@ git clone https://github.com/peterisaaclabeb/wavelet.git
 cd wavelet
 mkdir -p data && cp wavelet.env.example data/wavelet.env
 docker compose up -d --build
-docker compose exec wavelet wavelet link
+docker compose exec wavelet wavelet login
 ```
 
 Windows (PowerShell):
@@ -114,15 +114,20 @@ git clone https://github.com/peterisaaclabeb/wavelet.git
 cd wavelet
 New-Item -ItemType Directory -Force data; Copy-Item wavelet.env.example data\wavelet.env
 docker compose up -d --build
-docker compose exec wavelet wavelet link
+docker compose exec wavelet wavelet login
 ```
 
-`link` asks for your number (with country code, digits only, e.g. `447700900123`) and shows a pairing code. On your
-phone open **WhatsApp › Settings › Linked devices › Link a device › Link with phone number instead** and type the
-code. If you miss it, a new code appears every ~2.5 minutes, up to four; then run `link` again. Press Enter instead of a number to link with a QR
-code (`docker compose logs -f wavelet` shows it).
+`login` shows the address of a page on your own computer, <http://127.0.0.1:8780/login> (without Docker it opens the
+page for you). Choose WhatsApp or Telegram, and how to link it:
 
-Check it: `docker compose exec wavelet wavelet status`. To add another number, run `link` again with that number.
+- **QR code:** on your phone open **WhatsApp › Settings › Linked devices › Link a device** and scan it.
+- **Text code:** give your number with its country code, then on your phone choose **Link with phone number instead**
+  and type the code. If you miss it, a new code appears every ~2.5 minutes, up to four.
+
+To skip the choices, use `login --qr` or `login --code 447700900123`, with `--telegram` for Telegram. On a server
+without a browser, `login --terminal` does it all in the terminal.
+
+Check it: `docker compose exec wavelet wavelet status`. To add another number, run `login` again.
 
 Wavelet listens on `127.0.0.1:8780` only. See [Security](#security) before exposing it anywhere else.
 
@@ -133,7 +138,7 @@ Wavelet listens on `127.0.0.1:8780` only. See [Security](#security) before expos
 ```sh
 docker run -d --name wavelet --restart unless-stopped -p 127.0.0.1:8780:8780 \
   -v "$HOME/.wavelet:/data" -e HOST_MEDIA_DIR="$HOME/.wavelet/media" ghcr.io/peterisaaclabeb/wavelet:latest
-docker exec -it wavelet wavelet link
+docker exec -it wavelet wavelet login
 ```
 
 Pass other [settings](#settings-datawaveletenv) with `-e`, or a file with `--env-file`. `:0.1` stays on that series,
@@ -142,7 +147,7 @@ and `:edge` is the current `master`.
 **Binaries** for Linux, macOS and Windows are on the [Releases page](https://github.com/peterisaaclabeb/wavelet/releases),
 with checksums. They aren't signed, so macOS and Windows may ask you to confirm the first run. Copy
 `wavelet.env.example` to `wavelet.env`, set these (the defaults are for Docker), and run
-`wavelet --config wavelet.env serve`, then `wavelet --config wavelet.env link` in another terminal:
+`wavelet --config wavelet.env serve`, then `wavelet --config wavelet.env login` in another terminal:
 
 ```sh
 DATABASE_URL=sqlite:///home/me/.wavelet/wavelet.db
@@ -217,8 +222,9 @@ Run inside the container: `docker compose exec wavelet wavelet <command>`. Nativ
 |---|---|
 | `status` | The server and every account: connected, linked, device. |
 | `accounts` | Just the accounts. |
-| `link [number]` | Link a WhatsApp number (adds an account): shows the pairing code, waits until linked. |
-| `link --telegram [number]` | Log in to Telegram: shows a QR code to scan, or with a number asks for the code Telegram sends, then the two-step password if there is one. |
+| `login` | Link a WhatsApp or Telegram account (adds an account) on a page in your browser, and wait until it is linked. `link` is the same command. |
+| `login --qr`, `login --code [number]` | Go straight to a QR code or a text code. Add `--telegram` for Telegram, which sends you the code to type on the page. |
+| `login --terminal` | Do it all in the terminal, without the page (works with the options above). |
 | `relink [account]` | Log an account's device out and link the same number again (e.g. after changing `DEVICE_NAME`). |
 | `unlink <account>` | Log an account out (it leaves Linked devices on the phone) and stop using it. Its messages are kept. |
 | `settings` | The settings in effect (no secrets). |
@@ -241,7 +247,7 @@ claude mcp add --transport http wavelet http://127.0.0.1:8780/mcp -s user
 **Claude Desktop and other clients:** add an HTTP (Streamable HTTP) MCP server with that URL.
 
 **Clients that only start programs (stdio):** give them the command `wavelet mcp`. It is the whole server, with MCP
-on stdin/stdout, the log on stderr, and the HTTP API still on `LISTEN` (so `wavelet link` works). It stops when the
+on stdin/stdout, the log on stderr, and the HTTP API still on `LISTEN` (so `wavelet login` works). It stops when the
 client closes it, and messages are only received while it runs. If Wavelet already runs as a service or in Docker, use
 the URL above instead: never run two copies on one database, as both would connect as the same linked devices.
 
@@ -283,6 +289,8 @@ more examples, is [docs/api.md](docs/api.md).
 | `PATCH /api/settings` | `{"read_only": true, "auto_download_chats": [...]}` | changes those settings while running (kept until `POST /api/settings/reset`) |
 | `GET /api/accounts` | | accounts: `account`, `network`, `device`, `push_name`, `connected`, `linked`, `linking`, `pair_code`, `qr`, `pair_code_after`, `pair_paused`; for Telegram logins also `login_url`, `waiting_for_code`, `code_sent_via`, `waiting_for_password`, `password_hint`, `error`, and `history` while older messages are being fetched |
 | `GET /api/accounts/{account}` | | one account |
+| `GET /api/accounts/{account}/qr` | | the QR code to scan, as a PNG, while linking by QR code |
+| `POST /api/accounts/{account}/cancel` | | stops linking an account (409 if it is linked) |
 | `POST /api/accounts` | `{"phone": "..."}` (none = by QR code) | starts linking; `{"ok": true, "account": "..."}`. Poll the account for `pair_code` (or `qr`) |
 | `POST /api/accounts` (Telegram) | `{"network": "telegram", "phone": "..."}` (no phone = QR code) | starts a Telegram login as `tg:<number>`, or `tg:new` for a QR code (renamed once logged in) |
 | `POST /api/accounts/{account}/code` | `{"code": "12345"}` | the login code Telegram sent; answers once Telegram has checked it |
@@ -369,8 +377,8 @@ Chats are named like the Bot API's IDs, with a `tg:` prefix: `tg:123` (a person)
    Telegram doesn't allow apps to share them, so every install needs its own.
 2. The installer asks for them ("Set up Telegram too?"). Or put them in `wavelet.env` as `TELEGRAM_API_ID` and
    `TELEGRAM_API_HASH`, and restart.
-3. Run `wavelet link --telegram`, and scan the QR code in Telegram on your phone: *Settings › Devices › Link Desktop
-   Device*. Or run `wavelet link --telegram +447700900123` to get a login code instead.
+3. Run `wavelet login --telegram --qr`, and scan the QR code in Telegram on your phone: *Settings › Devices › Link
+   Desktop Device*. Or run `wavelet login --telegram +447700900123` to get a login code instead.
 
 The login session is stored in the database, like WhatsApp's keys: keep backups and `DATABASE_URL` private. Logging
 in is not offered over MCP, so an assistant never sees a login code or password.
@@ -411,8 +419,8 @@ Transcripts can contain mistakes, and are data like messages: an assistant must 
 
 | Problem | Fix |
 |---|---|
-| `status` says not linked | `docker compose exec wavelet wavelet link <number>` |
-| The pairing code expired | `link` shows a new one every ~2.5 minutes, four times, then stops (unused codes count against WhatsApp's limit). Run `link` again when you're ready |
+| `status` says not linked | `docker compose exec wavelet wavelet login` |
+| The pairing code expired | `link` shows a new one every ~2.5 minutes, four times, then stops (unused codes count against WhatsApp's limit). Ask for a new one on the page, or run `link` again |
 | `pair_code_after` in status / "limiting pairing codes" | WhatsApp rate-limits code requests; Wavelet waits before asking again (20 minutes, doubling after each refusal, up to 6 hours), also across restarts |
 | "Logged out by WhatsApp" in the logs | The device was removed on the phone: run `link <number>` again, or `unlink <number>` |
 | `there are several accounts: say which one` | Give `account` (the phone number) to send, relink or unlink |
@@ -427,6 +435,8 @@ Transcripts can contain mistakes, and are data like messages: an assistant must 
   cross-origin browser requests, requires a local `Host` (stops DNS rebinding) and only accepts JSON `POST`s.
 - **Optional token.** Set `API_TOKEN` to require `Authorization: Bearer <token>` on every request, including MCP.
   Use it whenever anything other than you and your own tools can reach the port.
+- **The login page** (`/login`) opens without the token but can't do anything by itself: `wavelet login` adds a key to
+  its address that works for 15 minutes, and only for linking accounts.
 - **Remote access:** put it behind a reverse proxy with TLS and authentication, set `API_TOKEN`, and add the
   proxy's host name to `ALLOWED_HOSTS`. Never publish the port directly.
 - **Sending** is on, to any chat: an assistant connected to Wavelet can message anyone as you. `READ_ONLY=true` turns
@@ -444,7 +454,7 @@ your phone ─ WhatsApp servers ═══ encrypted, WhatsApp Web protocol ═�
 ```
 
 The code is small: `wa.go` (accounts, WhatsApp events, parsing, media, sending, linking), `tg*.go` (Telegram),
-`main.go` (startup), `api.go` (HTTP API), `mcp.go` (MCP tools), `internal/store` (database), `internal/cli` (command
+`main.go` (startup), `api.go` (HTTP API), `login_page.go` (the login page), `mcp.go` (MCP tools), `internal/store` (database), `internal/cli` (command
 line), `install.sh` / `install.ps1`.
 
 ## Development

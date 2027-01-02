@@ -125,7 +125,18 @@ Starts linking an account. Answers `{"ok": true, "account": "...", "status": { �
 | `{"network": "telegram", "phone": "447700900123"}` | Telegram, by login code: then `POST …/code` (and `…/password`) |
 | `{"network": "telegram"}` | Telegram, by QR code: account `tg:new` shows `login_url`; it is renamed `tg:<number>` once logged in |
 
+`"method"` is optional: `"qr"` always means a QR code, even with `PAIR_PHONE` set, and `"code"` insists on a `phone`.
+
 409 if the number is already linked (use relink). 501 for Telegram when it isn't set up.
+
+### `GET /api/accounts/{account}/qr`
+
+The QR code the account is waiting for, as a PNG: what `qr` or `login_url` says, drawn. 404 when there is none to scan.
+WhatsApp's changes every 20 to 60 seconds, Telegram's about every 30.
+
+### `POST /api/accounts/{account}/cancel`
+
+Stops linking an account. Body: `{}`. 409 if it is linked: then it is left alone (to log it out, `DELETE` it).
 
 ### `POST /api/accounts/{account}/code` and `/password`
 

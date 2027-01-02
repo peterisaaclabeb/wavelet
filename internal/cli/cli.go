@@ -42,36 +42,14 @@ func Run(cfg config.Config, args []string, version string) bool {
 		s, err := cl.getStatus()
 		exitOn(err)
 		printAccounts(s.Accounts)
-	case "link":
-		rest, telegram := args[1:], false
-		for i, a := range rest {
-			if a == "--telegram" || a == "-t" {
-				rest, telegram = append(rest[:i:i], rest[i+1:]...), true
-				break
-			}
-		}
-		phone := strings.Join(rest, "")
-		if telegram || core.NetworkOf(core.AccountName(phone)) == core.Telegram {
-			if phone == "" {
-				fmt.Print("The Telegram number to log in with, with country code (e.g. +447700900123), or Enter for a QR code: ")
-				phone = readLine()
-			}
-			var r struct {
-				Account string `json:"account"`
-			}
-			exitOn(cl.call(http.MethodPost, "/api/accounts", map[string]string{"network": core.Telegram, "phone": phone}, &r))
-			cl.followTGLogin(r.Account)
+	case "login", "link":
+		o, err := parseLogin(args[1:])
+		exitOn(err)
+		if o.terminal || !term.IsTerminal(int(os.Stdin.Fd())) { // a script answering the questions has no use for a page
+			cl.loginInTerminal(o)
 			return true
 		}
-		if len(rest) == 0 {
-			fmt.Print("The WhatsApp number to link, with country code (digits only, e.g. 447700900123), or Enter for a QR code: ")
-			phone = readLine()
-		}
-		var r struct {
-			Account string `json:"account"`
-		}
-		exitOn(cl.call(http.MethodPost, "/api/accounts", map[string]string{"phone": phone}, &r))
-		cl.waitLinked(r.Account, phone == "")
+		cl.loginInBrowser(o, cmp.Or(cfg.HostPort, port))
 	case "relink":
 		account := ""
 		if len(args) > 1 {
@@ -123,18 +101,19 @@ func usage() {
   wavelet mcp               start the server for an MCP client that talks over stdin/stdout (stops with it)
   wavelet status            show the server and every account
   wavelet accounts          list the accounts (WhatsApp numbers, tg:… for Telegram) and their state
-  wavelet link [number]     link a WhatsApp number (add an account): shows a pairing code to type on that phone
-                                 (no number = shows a QR code in the server logs)
-  wavelet link --telegram [number]
-                            log in to Telegram: shows a QR code to scan in Telegram › Settings › Devices,
-                                 or with a number, asks for the code Telegram sends (and the two-step password)
+  wavelet login             link an account: opens a page in your browser to choose WhatsApp or Telegram, and a QR
+                                 code or a text code (wavelet link is the same command)
+      --qr                       show a QR code to scan with the phone
+      --code [number]            use a text code instead (WhatsApp: type it on the phone; Telegram: it sends you one)
+      --telegram, --whatsapp     which one (default: WhatsApp)
+      --terminal                 do it all here, without the page
   wavelet relink [account]  log an account's device out and link it again (e.g. after changing DEVICE_NAME)
   wavelet unlink <account>  log an account out and stop using it (its messages are kept)
   wavelet settings          show the settings in effect
   wavelet version
 
 The commands talk to the running server's API (see README: "Managing accounts").
-In Docker: docker compose exec wavelet wavelet link
+In Docker: docker compose exec wavelet wavelet login
 `)
 }
 
@@ -199,7 +178,7 @@ func (cl client) waitLinked(account string, qr bool) {
 		}
 	}
 	if qr {
-		fmt.Println("Waiting for you to scan the QR code (see: docker compose logs -f wavelet)…")
+		fmt.Println("On your phone: WhatsApp › Settings › Linked devices › Link a device, and scan this (a new one comes every 20 to 60 seconds):")
 	} else {
 		fmt.Println("On that phone: WhatsApp › Settings › Linked devices › Link a device › Link with phone number instead.")
 	}
@@ -219,6 +198,11 @@ func (cl client) waitLinked(account string, qr bool) {
 			}
 			if a.Account != account {
 				continue
+			}
+			if qr && a.QR != "" && a.QR != shown {
+				shown = a.QR
+				fmt.Println()
+				qrterminal.GenerateHalfBlock(shown, qrterminal.L, os.Stdout)
 			}
 			if a.PairRetry != "" && a.PairRetry != shown {
 				shown = a.PairRetry
@@ -251,7 +235,7 @@ func printStatus(s core.Status) {
 
 func printAccounts(list []core.AccountStatus) {
 	if len(list) == 0 {
-		fmt.Println("No accounts. Link one: wavelet link")
+		fmt.Println("No accounts. Link one: wavelet login")
 		return
 	}
 	fmt.Printf("%-16s %-13s %s\n", "ACCOUNT", "STATE", "DETAILS")
@@ -283,10 +267,8 @@ func printAccounts(list []core.AccountStatus) {
 			details = "waiting for the login code: wavelet link --telegram " + strings.TrimPrefix(a.Account, "tg:")
 		case a.WaitingPassword:
 			details = "waiting for the two-step password"
-		case a.WaitingQR && a.Network == core.Telegram:
-			details = "waiting for the QR code to be scanned"
 		case a.WaitingQR:
-			details = "QR code in the server logs"
+			details = "waiting for the QR code to be scanned"
 		case a.Error != "":
 			details = a.Error
 		}

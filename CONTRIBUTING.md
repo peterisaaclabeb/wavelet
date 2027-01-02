@@ -27,6 +27,7 @@ The code is small and flat:
 |---|---|
 | `main.go` | Startup and shutdown |
 | `api.go`, `api_chats.go` | The HTTP API |
+| `login_page.go`, `login.html`, `login.js` | The page `wavelet login` opens |
 | `internal/config` | Settings |
 | `account.go` | The `Account` interface and what all accounts share |
 | `wa.go` | WhatsApp accounts (whatsmeow) |
